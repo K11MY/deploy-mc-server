@@ -1,0 +1,16 @@
+#!/bin/bash
+# Managed by Ansible. Restarts Minecraft when the Discord bot asks for it, which is all the bot can ask for.
+set -euo pipefail
+rm -f -- {{ bot_dir }}/state/restart
+
+state=$(systemctl show -p ActiveState --value {{ service_name }}.service)
+since=$(systemctl show -p ActiveEnterTimestampMonotonic --value {{ service_name }}.service)
+up=$(( $(cut -d. -f1 /proc/uptime) - since / 1000000 ))
+if [ "$(systemctl show -p ActiveState --value {{ service_name }}-backup.service)" = activating ]; then
+  echo "Ignored a restart request: a backup is running"
+elif [ "$state" = active ] && [ "$up" -lt 120 ]; then
+  echo "Ignored a restart request: the server started only $up seconds ago"
+else
+  echo "Restarting the server, as asked on Discord"
+  systemctl restart {{ service_name }}.service
+fi

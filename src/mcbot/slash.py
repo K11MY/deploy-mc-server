@@ -1,4 +1,4 @@
-"""Discord slash commands. They only read; nothing here can control the server.
+"""Discord slash commands. They only read, except /restart: it leaves a request that the server machine acts on.
 
 Used by bot.py when DISCORD_BOT_TOKEN is set. "python -m mcbot.slash --check" reads a token from stdin and prints the invite link.
 """
@@ -53,6 +53,13 @@ def build(state, status_file, state_file, safe, length, say):
             if n.lower() == name.strip().lower():
                 return n, p
         return None, None
+
+    async def is_owner(user):
+        """Only the Discord account that owns this bot. Names can be copied, so they are never used for this."""
+        if not hasattr(client, 'owners'):
+            app = await client.application_info()
+            client.owners = {app.team.owner_id} if app.team else {app.owner.id}
+        return user.id in client.owners
 
     unknown = card('Player not found', 'Pick a name from the list that appears as you type.', RED)
 
@@ -134,6 +141,54 @@ def build(state, status_file, state_file, safe, length, say):
         for key, (label, show) in TOP.items():
             e.add_field(name=label.split(' ', 1)[1].capitalize(), value=show(p[key]))
         await interaction.response.send_message(embed=e)
+
+    request = os.path.join(os.path.dirname(state_file), 'restart')
+
+    async def follow(interaction, asked):
+        """Report when the server is back. It takes a minute or two."""
+        while time.time() - asked < 600:
+            await asyncio.sleep(10)
+            s = read()
+            if os.path.exists(request) and time.time() - asked > 60:
+                os.remove(request)   # so that it cannot restart the server hours later
+                return await interaction.edit_original_response(embed=card('⚠️ No restart', 'The server machine did not pick up the request.', YELLOW))
+            if s['up'] and s['time'] > asked and s['uptime'] < s['time'] - asked + 5:
+                return await interaction.edit_original_response(embed=card('✅ The server is back', f'It took about {round(time.time() - asked)} seconds.', GREEN))
+        await interaction.edit_original_response(embed=card('⚠️ Not back yet', 'The server has not come back within 10 minutes. Check /status.', RED))
+
+    @tree.command(description='Restart the Minecraft server (only for the bot\'s owner)')
+    async def restart(interaction: discord.Interaction):
+        if not await is_owner(interaction.user):
+            return await interaction.response.send_message('Only the owner of this bot can restart the server.', ephemeral=True)
+        s = read()
+        if s.get('state') == 'backup':
+            return await interaction.response.send_message('A backup is running, and the server starts again after it. Try /status in a minute.', ephemeral=True)
+        if s['up'] and s['uptime'] < 180:
+            return await interaction.response.send_message('The server started only a few minutes ago.', ephemeral=True)
+        people = sorted(online(), key=str.lower) if s['up'] else []
+        view = discord.ui.View(timeout=60)
+        yes = discord.ui.Button(label='Restart now', emoji='🔄', style=discord.ButtonStyle.danger)
+        no = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary)
+
+        async def go(click):
+            if not await is_owner(click.user):
+                return
+            view.stop()
+            asked = time.time()
+            with open(request, 'w'):
+                pass
+            say('Restart requested on Discord')
+            await click.response.edit_message(embed=card('🔄 Restarting', 'The world is saved first. I will update this message when the server is back.', YELLOW), view=None)
+            client.following = asyncio.create_task(follow(click, asked))
+
+        async def cancel(click):
+            view.stop()
+            await click.response.edit_message(embed=card('Cancelled', 'Nothing was restarted.'), view=None)
+        yes.callback, no.callback = go, cancel
+        view.add_item(yes)
+        view.add_item(no)
+        text = f'**{len(people)} online** will be disconnected: {", ".join(safe(n) for n in people)}.' if people else 'Nobody is online.'
+        await interaction.response.send_message(embed=card('Restart the server?', text + ' It takes a minute or two.', YELLOW), view=view, ephemeral=True)
 
     games.add(tree, status_file, os.path.join(os.path.dirname(state_file), 'games.json'), safe, say)
 

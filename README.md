@@ -58,13 +58,13 @@ A server you stop with `systemctl stop` stays stopped.
 
 Posts joins, deaths, a daily recap, and alerts (server down, crashes, failed backups, lag, full disk). `bot_posts` in
 `vars/main.yml` chooses which game events are posted.
-It runs in a Podman container and can only read the server's log and a status file; it cannot control the server.
+It runs in a Podman container and can only read the server's log and a status file; the only thing it can ask for is a restart.
 
     just bot-install            # also part of just install
     just discord                # paste the webhook URL; it is stored outside this repository
     just bot                    # what it has posted
 
-For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`), create an application in the
+For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`, `/restart`), create an application in the
 [Discord Developer Portal](https://discord.com/developers/applications), copy its bot token, run `just discord-bot` and open the link it prints.
 
 `/whereisthis` and `/playerdle` are daily games made from the real world and player statistics by `src/mcserver/dailygames.py`, at midnight in
@@ -72,6 +72,9 @@ For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, 
 
 The container is built from `Dockerfile`. The server builds its own copy with `just bot-install`; GitHub also publishes one to
 `ghcr.io/k11my/minecraft-discord-bot` from `main`, after every check has passed.
+
+`/restart` works only for the Discord account that owns the bot. The bot cannot restart anything itself: it leaves a request file, and
+a systemd unit on the server acts on it, at most once every two minutes and never during a backup.
 
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
 `just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;

@@ -46,7 +46,8 @@ class Client:
         self.restart()
 
     def restart(self):
-        self.tree = slash.build(self.state, str(self.folder / 'status/status.json'), str(self.folder / 'state/state.json'), self.bot.safe, self.bot.length, self.logged.append)[1]
+        self.app, self.tree = slash.build(self.state, str(self.folder / 'status/status.json'), str(self.folder / 'state/state.json'), self.bot.safe, self.bot.length, self.logged.append)
+        self.app.owners = {1}
 
     def puzzle(self, p):
         (self.folder / 'status/games.json').write_text(json.dumps(p))
@@ -96,7 +97,7 @@ def text(shown):
 
 def test_every_command_is_valid_for_discord(client):
     names = {c.name for c in client.tree.get_commands()}
-    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games'}
+    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games', 'restart'}
     for c in client.tree.get_commands():
         assert 0 < len(c.to_dict(client.tree)['description']) <= 100
 
@@ -120,7 +121,68 @@ def test_commands_are_added_to_each_server_once(client, monkeypatch):
         await app.on_ready()
         await app.on_guild_join(SimpleNamespace(id=2))
     asyncio.run(go())
-    assert synced == [(1, 10), (2, 10)] and cleared == [[]]
+    assert synced == [(1, 11), (2, 11)] and cleared == [[]]
+
+
+def test_only_the_owner_can_restart(client, monkeypatch):
+    request = client.folder / 'state/restart'
+    stranger = User(2, 'K11MY')   # copying the name does not help
+    assert 'Only the owner' in client.run('restart', stranger)['content']
+    k = client.run('restart')
+    assert k['ephemeral'] and '**1 online** will be disconnected: Alex' in text(k)
+    client.press(k, 'Restart now', stranger)
+    assert not request.exists()
+    assert 'Nothing was restarted' in text(client.press(k, 'Cancel')) and not request.exists()
+    assert 'Restarting' in client.press(client.run('restart'), 'Restart now')['embed'].title and request.exists()
+    client.status(state='backup', answers=False)
+    assert 'backup' in client.run('restart')['content']
+    client.status(uptime=60)
+    assert 'only a few minutes ago' in client.run('restart')['content']
+    client.status(state='inactive', answers=False)
+    assert 'Nobody is online' in text(client.run('restart'))
+
+
+def test_the_owner_comes_from_discord(client):
+    from types import SimpleNamespace
+    del client.app.owners
+
+    async def info():
+        return SimpleNamespace(team=None, owner=SimpleNamespace(id=77))
+    client.app.application_info = info
+    assert 'Only the owner' in client.run('restart')['content'] and client.run('restart', User(77, 'x'))['view']
+
+
+@pytest.mark.parametrize(('taken', 'uptime', 'title'), [(True, 30, 'is back'), (False, 4000, 'No restart'), (True, 4000, 'Not back yet')])
+def test_restart_is_followed_to_the_end(client, monkeypatch, taken, uptime, title):
+    """Runs ten minutes of waiting in no time, with a clock that only moves when the bot sleeps."""
+    clock, edits, real = [time.time()], [], asyncio.sleep
+
+    async def sleep(seconds):
+        clock[0] += seconds
+        if taken:
+            (client.folder / 'state/restart').unlink(missing_ok=True)
+        client.status(time=clock[0], uptime=uptime)
+        await real(0)
+    monkeypatch.setattr(slash, 'time', SimpleNamespaceTime(clock))
+    monkeypatch.setattr(slash.asyncio, 'sleep', sleep)
+
+    async def go():
+        ask = Interaction(User(1, 'Al'))
+        await client.tree.get_command('restart').callback(ask)
+        click = Interaction(User(1, 'Al'))
+
+        async def edit(embed):
+            edits.append(embed.title)
+        click.edit_original_response = edit
+        await ask.sent['view'].children[0].callback(click)
+        await client.app.following
+    asyncio.run(go())
+    assert len(edits) == 1 and title in edits[0] and not (client.folder / 'state/restart').exists()
+
+
+class SimpleNamespaceTime:
+    def __init__(self, clock):
+        self.time = lambda: clock[0]
 
 
 def test_lookups(client):

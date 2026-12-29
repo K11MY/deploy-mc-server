@@ -1,7 +1,7 @@
 """Posts Minecraft server alerts and game events to Discord.
 
 Runs in a container with read-only access to the server's log and to a status file the host writes every minute.
-It has no way to control the server. Without a webhook it only prints what it would post.
+It cannot control the server; the most it can do is ask for a restart. Without a webhook it only prints what it would post.
 With a bot token it also answers slash commands; see slash.py.
 """
 import collections, datetime, glob, gzip, json, os, queue, random, re, sys, threading, time, urllib.error, urllib.request

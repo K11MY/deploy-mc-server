@@ -44,6 +44,31 @@
         open('/logs/latest.log').read(1); assert os.getuid() == 10001; assert os.path.exists('/state/state.json')"
       changed_when: false
 
+    - name: Note which run of the server this is
+      ansible.builtin.command: "systemctl show -p InvocationID --value {{ service_name }}.service"
+      register: before
+      changed_when: false
+
+    # Right after a start, the request is ignored; it must be old enough
+    - name: Let the server run for two minutes
+      ansible.builtin.wait_for:
+        timeout: 125
+
+    - name: Ask for a restart from inside the bot's container
+      ansible.builtin.command: "podman exec {{ service_name }}-bot touch /state/restart"
+      changed_when: false
+
+    - name: Check that the server restarted
+      ansible.builtin.command: "systemctl show -p InvocationID --value {{ service_name }}.service"
+      register: after
+      changed_when: false
+      until: after.stdout not in ['', before.stdout]
+      retries: 20
+      delay: 3
+
+    - name: Wait for the restarted server
+      ansible.builtin.import_tasks: ../../tasks/wait-ready.yml
+
     - name: Look for the player packs and the backup
       ansible.builtin.find:
         paths: ["{{ client_dir }}", "{{ backup_dir }}"]

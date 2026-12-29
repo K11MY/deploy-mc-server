@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for restart requests from the Discord bot
+
+[Path]
+PathExists={{ bot_dir }}/state/restart
+
+[Install]
+WantedBy=multi-user.target

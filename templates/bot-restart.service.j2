@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart Minecraft {{ minecraft_version }} when asked on Discord
+
+[Service]
+Type=oneshot
+ExecStart={{ sbin_dir }}/{{ service_name }}-bot-restart
