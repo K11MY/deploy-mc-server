@@ -101,6 +101,28 @@ def test_every_command_is_valid_for_discord(client):
         assert 0 < len(c.to_dict(client.tree)['description']) <= 100
 
 
+def test_commands_are_added_to_each_server_once(client, monkeypatch):
+    from types import SimpleNamespace
+    app, tree = slash.build(client.state, '', '', client.bot.safe, client.bot.length, client.logged.append)
+    synced, cleared = [], []
+
+    async def sync(guild=None):
+        synced.append((guild.id, len(tree.get_commands(guild=guild))))
+
+    async def clear(app_id, payload):
+        cleared.append(payload)
+    monkeypatch.setattr(tree, 'sync', sync)
+    monkeypatch.setattr(app.http, 'bulk_upsert_global_commands', clear)
+    app._connection._guilds = {1: SimpleNamespace(id=1)}
+
+    async def go():
+        await app.on_ready()
+        await app.on_ready()
+        await app.on_guild_join(SimpleNamespace(id=2))
+    asyncio.run(go())
+    assert synced == [(1, 10), (2, 10)] and cleared == [[]]
+
+
 def test_lookups(client):
     assert '**Alex**, for 2h 5m' in text(client.run('who'))
     assert text(client.run('deaths')).splitlines()[0] == r'🥇 **Bo\_b**: 9'

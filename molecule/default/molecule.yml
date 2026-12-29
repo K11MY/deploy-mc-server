@@ -14,8 +14,7 @@ platforms:
     command: /sbin/init
     privileged: true          # systemd, and the bot's container inside this one
     cgroupns_mode: host
-    tmpfs:
-      /run: rw
+    tmpfs: [/run]
     volumes:
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
       - mc-ci-data:/home/Minecraft

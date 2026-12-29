@@ -158,15 +158,30 @@ def build(state, status_file, state_file, safe, length, say):
                     say(f'Could not update the presence: {type(e).__name__}')
             await asyncio.sleep(15)
 
+    async def register(guild):
+        """Commands added to a server show up at once; ones added everywhere wait until people restart Discord."""
+        try:
+            tree.copy_global_to(guild=guild)
+            await tree.sync(guild=guild)
+            return True
+        except discord.HTTPException as e:
+            say(f'Could not add the commands to a server: HTTP {e.status}')
+            return False
+
     @client.event
     async def setup_hook():
-        for command in tree.get_commands():
-            command.guild_only = True
-        await tree.sync()
         client.presence_task = asyncio.create_task(presence())
 
     @client.event
+    async def on_guild_join(guild):
+        await register(guild)
+
+    @client.event
     async def on_ready():
+        if not getattr(client, 'registered', False):   # this also runs after every reconnect
+            client.registered = True
+            if all([await register(g) for g in client.guilds]) and client.guilds:
+                await client.http.bulk_upsert_global_commands(client.application_id, [])   # or each command would be listed twice
         say(f'Commands are ready in {len(client.guilds)} Discord server(s)')
 
     return client, tree
