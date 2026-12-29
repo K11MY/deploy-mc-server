@@ -38,10 +38,35 @@ pack:
 backup:
     systemctl start {{service}}-backup.service
 
-# Show whether the server is running
+# Health summary: players, memory, crashes, backup, disk
 status:
-    systemctl status {{service}}.service --no-pager
+    @tools/server-status
 
 # Follow the server log
 logs:
     journalctl -u {{service}}.service -n 100 -f
+
+# Errors in the log: just errors, or just errors "3 days ago"
+errors since="today":
+    @just _search {{quote(since)}} '/(ERROR|FATAL)\]'
+
+# Who joined and left
+players since="today":
+    @just _search {{quote(since)}} '(joined|left) the game$'
+
+# Lag warnings
+lag since="today":
+    @just _search {{quote(since)}} "Can't keep up"
+
+# List backups and the next scheduled one
+backups:
+    @ls -lh ../backups
+    @systemctl list-timers {{service}}-backup.timer --no-pager | head -n 2
+
+# Restart the server; the world is saved first
+restart:
+    systemctl restart {{service}}.service
+
+[private]
+_search since pattern:
+    @journalctl -q --no-pager -o short -u {{service}}.service --since {{quote(since)}} | sed -E 's/ [^ ]+ java\[[0-9]+\]: \[[0-9:]+\]//' | grep -E -- {{quote(pattern)}} || echo "Nothing found since "{{quote(since)}}

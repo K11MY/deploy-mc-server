@@ -9,6 +9,7 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 | `justfile` | Short commands for everything below |
 | `site.yml` | Install, or apply a settings change |
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
+| `tools/server-status` | Health summary behind `just status` |
 | `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
 | `tools/apply-updates` | Change the pinned versions in `vars/` |
 
@@ -36,6 +37,11 @@ If the upgrade rolls back, run `just undo`. Send players the new pack when a mod
 A mod pinned to a release is only moved to newer releases; one pinned to a beta can also move to newer betas.
 A new Minecraft version is not handled here: test it as a separate install with a copy of the world.
 
-## Logs
+## Monitor
 
-    just logs
+    just status                 # players, memory, crashes, backup, disk
+    just errors                 # or: just errors "3 days ago"
+    just players
+    just lag
+    just backups
+    just logs                   # follow live
