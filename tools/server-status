@@ -13,7 +13,8 @@ backups = main['backup_dir'].replace('{{ base_dir }}', base)
 port = main['server_properties']['server-port']
 problems = []
 # Errors that are known to do no harm: they are shown, but don't count as a problem.
-HARMLESS = ('Failed to load function sleep:app/tick_sprint_stop_command',)
+HARMLESS = ('Failed to load function sleep:app/tick_sprint_stop_command',
+            'Parsing error loading recipe create:milling/compat/')  # optional recipes for other mods
 
 
 def run(*cmd):

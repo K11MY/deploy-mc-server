@@ -2,6 +2,7 @@
 # Pinned mod list for Minecraft 26.4.1 / NeoForge, from Modrinth.
 # side: both = server and players, server = server only, client = players only
 # kind: shader = a shader pack, installed in shaderpacks instead of mods
+# source: curseforge = not on Modrinth, so the Modrinth pack contains the file itself
 # curseforge_*: IDs of the same file on CurseForge, for the CurseForge pack.
 # When updating a player mod, update these IDs too.
 mods:
@@ -169,6 +170,19 @@ mods:
     sha512: e96a99ac5539f56a1f4cd109d62b668ebd5283f0068491ede956f52e67023beba7abe2e40021499352ffc41ead950bebcabce7792352249a1b45c5dccb3cf99c
     curseforge_project: 429235
     curseforge_file: 7806039
+
+  # Machines. TRIAL: an unofficial port of Create. Removing it later deletes its blocks and items from the world.
+  - name: create-beta
+    side: both
+    source: curseforge
+    version: "6.0.10-4"
+    file: "create-beta-neoforge-26.4.1-6.0.10-4.jar"
+    url: "https://edge.forgecdn.net/files/10675/154/create-beta-neoforge-26.4.1-6.0.10-4.jar"
+    size: 12480074
+    sha1: b086f58a7014022e1a8ff90a9771dc98d7422789
+    sha512: 41b407bae47c4b5d7ab30527c5b8f073ea97d33a6af826e66347ff6cfec9732ec8dcd0545f94e0e582af831a5d790d7fbe07dc6aa5113cf35815c1028eb241b9
+    curseforge_project: 1868540
+    curseforge_file: 10675154
 
   # Server only
   - name: rightclickharvest

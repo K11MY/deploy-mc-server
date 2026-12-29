@@ -9,9 +9,12 @@ for mod, pinned, new, err in m.find_all(main, mods):
     if err:
         errors.append(f'  {mod["name"]}: {err}')
     elif new:
+        if mod.get('source') == 'curseforge':
+            link = f'https://www.curseforge.com/minecraft/mc-mods/{mod["name"]}/files/{new["id"]}'
+        else:
+            link = f'https://modrinth.com/mod/{mod["name"]}/version/{new["id"]}'
         rows.append(f'  {mod["name"]} ({mod["side"]}): {mod["version"]} -> {new["version_number"]} '
-                    f'[{new["version_type"]}, {new["date_published"][:10]}]\n'
-                    f'      https://modrinth.com/mod/{mod["name"]}/version/{new["id"]}')
+                    f'[{new["version_type"]}, {new["date_published"][:10]}]\n      {link}')
 print(f'Minecraft {main["minecraft_version"]}: {len(rows)} of {len(mods)} mods have updates')
 print('\n'.join(rows))
 try:

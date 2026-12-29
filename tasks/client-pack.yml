@@ -15,9 +15,45 @@
   register: pack_index
   tags: client-pack
 
+- name: Create the folder for files bundled in the Modrinth pack
+  ansible.builtin.file:
+    path: "{{ client_dir }}/overrides/mods"
+    state: directory
+    mode: "0755"
+  tags: client-pack
+
+- name: Download the files that are not on Modrinth
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ client_dir }}/overrides/mods/{{ item.file }}"
+    checksum: "sha512:{{ item.sha512 }}"
+    mode: "0644"
+  loop: "{{ bundled_mods }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.version }}"
+  tags: client-pack
+
+- name: Find bundled files that are not on the list
+  ansible.builtin.find:
+    paths: "{{ client_dir }}/overrides/mods"
+    patterns: "*.jar"
+  register: bundled_files
+  tags: client-pack
+
+- name: Remove bundled files that are not on the list
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ bundled_files.files | rejectattr('path', 'in', keep) | list }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  vars:
+    keep: "{{ bundled_mods | map(attribute='file') | map('regex_replace', '^', client_dir ~ '/overrides/mods/') | list }}"
+  tags: client-pack
+
 - name: Build the .mrpack file
   ansible.builtin.command:
-    cmd: "python3 -m zipfile -c neoforge-{{ minecraft_version }}-client.mrpack modrinth.index.json"
+    cmd: "python3 -m zipfile -c neoforge-{{ minecraft_version }}-client.mrpack modrinth.index.json overrides"
     chdir: "{{ client_dir }}"
     creates: "{{ omit if pack_index is changed else client_dir ~ '/neoforge-' ~ minecraft_version ~ '-client.mrpack' }}"
   tags: client-pack

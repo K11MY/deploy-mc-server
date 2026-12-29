@@ -1,5 +1,5 @@
 {% set ns = namespace(files=[]) %}
-{% for m in client_mods %}
+{% for m in client_mods if m.source | default('modrinth') == 'modrinth' %}
 {% set ns.files = ns.files + [{
   'path': ('shaderpacks/' if m.kind | default('mod') == 'shader' else 'mods/') ~ m.file,
   'hashes': {'sha1': m.sha1, 'sha512': m.sha512},

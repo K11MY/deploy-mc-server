@@ -29,8 +29,28 @@ def load():
         return yaml.safe_load(a), yaml.safe_load(b)['mods']
 
 
+def newest_curseforge(mod, mc):
+    """The same as newest(), for a mod that is only on CurseForge."""
+    kinds = {1: 'release', 2: 'beta', 3: 'alpha'}
+    project = mod['curseforge_project']
+    files = fetch_json(f'https://www.curseforge.com/api/v1/mods/{project}/files?pageIndex=0&pageSize=50')['data']
+    versions = [{'id': f['id'], 'version_number': re.sub(r'\.jar$', '', f['fileName']).split(mc + '-')[-1],
+                 'version_type': kinds[f['releaseType']], 'date_published': f['dateCreated'], 'dependencies': [],
+                 'files': [{'primary': True, 'filename': f['fileName'], 'hashes': {}, 'curseforge_file': f['id'],
+                            'url': f'https://edge.forgecdn.net/files/{f["id"] // 1000}/{f["id"] % 1000}/{urllib.parse.quote(f["fileName"])}'}]}
+                for f in files if mc in f['gameVersions'] and 'NeoForge' in f['gameVersions']]
+    pinned = next((v for v in versions if v['id'] == mod['curseforge_file']), None)
+    if not pinned:
+        raise RuntimeError('the pinned file is no longer listed on CurseForge')
+    allowed = ['release'] if pinned['version_type'] == 'release' else ['release', 'beta']
+    later = [v for v in versions if v['version_type'] in allowed and v['date_published'] > pinned['date_published']]
+    return pinned, max(later, key=lambda v: v['date_published'], default=None)
+
+
 def newest(mod, mc):
     """Return (pinned version, newest version or None). Beta is offered only if a beta is pinned."""
+    if mod.get('source') == 'curseforge':
+        return newest_curseforge(mod, mc)
     q = urllib.parse.urlencode({'loaders': '["iris"]' if mod.get('kind') == 'shader' else '["neoforge"]', 'game_versions': json.dumps([mc]),
                                 'include_changelog': 'false'})
     versions = fetch_json(f'https://api.modrinth.com/v2/project/{mod["name"]}/version?{q}')

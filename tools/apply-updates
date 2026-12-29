@@ -51,15 +51,16 @@ def update(mod, new):
     if os.path.basename(f['filename']) != f['filename'] or not f['filename'].endswith('.zip' if mod.get('kind') == 'shader' else '.jar'):
         raise RuntimeError('unexpected file name ' + f['filename'])
     jar = m.fetch(f['url'])
-    if hashlib.sha512(jar).hexdigest() != f['hashes']['sha512']:
+    sha512 = hashlib.sha512(jar).hexdigest()
+    if sha512 != f['hashes'].get('sha512', sha512):  # CurseForge gives no checksum to compare with
         raise RuntimeError('the download does not match its checksum')
     bad = m.wrong_minecraft(jar, main['minecraft_version'])
     if bad:
         raise RuntimeError(f'its file only accepts Minecraft {bad}, whatever Modrinth says')
     out = {'version': json.dumps(new['version_number']), 'file': json.dumps(f['filename']), 'url': json.dumps(f['url']),
-           'size': len(jar), 'sha1': hashlib.sha1(jar).hexdigest(), 'sha512': f['hashes']['sha512']}
+           'size': len(jar), 'sha1': hashlib.sha1(jar).hexdigest(), 'sha512': sha512}
     if mod['side'] != 'server':
-        cf = m.curseforge_file(mod['curseforge_project'], f['filename'], jar)
+        cf = f.get('curseforge_file') or m.curseforge_file(mod['curseforge_project'], f['filename'], jar)
         if not cf:
             raise RuntimeError('this version is not on CurseForge yet, so the CurseForge pack would not match')
         out['curseforge_file'] = cf

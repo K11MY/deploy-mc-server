@@ -7,7 +7,7 @@ java_package: openjdk-25-jre-headless
 java_bin: /usr/lib/jvm/java-25-openjdk-amd64/bin/java
 
 # Raise this when the player packs change, so players can tell them apart
-pack_version: 3
+pack_version: 4
 
 # ---- Locations ----
 base_dir: /home/Minecraft/neoforge-26.4.1
@@ -54,6 +54,7 @@ server_properties:
 # ---- Worked out from the settings above; no need to edit ----
 server_mods: "{{ mods | selectattr('side', 'in', ['both', 'server']) | list }}"
 client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"
+bundled_mods: "{{ client_mods | selectattr('source', 'defined') | selectattr('source', 'equalto', 'curseforge') | list }}"
 neoforge_args: "libraries/net/neoforged/neoforge/{{ neoforge_version }}/unix_args.txt"
 systemd_dir: /etc/systemd/system
 sbin_dir: /usr/local/sbin
