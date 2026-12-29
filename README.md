@@ -9,6 +9,7 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 | `justfile` | Short commands for everything below |
 | `site.yml` | Install, or apply a settings change |
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
+| `tools/dashboard` | Full-screen dashboard behind `just ui` |
 | `tools/server-status` | Health summary behind `just status` |
 | `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
 | `tools/apply-updates` | Change the pinned versions in `vars/` |
@@ -40,6 +41,7 @@ A new Minecraft version is not handled here: test it as a separate install with 
 
 ## Monitor
 
+    just ui                     # full-screen dashboard
     just health                 # status, plus errors and crash reports from the last 24 hours
     just status                 # players, memory, crashes, backup, disk
     just errors                 # or: just errors "3 days ago"

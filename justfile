@@ -38,6 +38,10 @@ pack:
 backup:
     systemctl start {{service}}-backup.service
 
+# Full-screen dashboard: health, players, live log, restart and backup
+ui:
+    @tools/dashboard
+
 # Health summary: players, memory, crashes, backup, disk
 status:
     @tools/server-status
