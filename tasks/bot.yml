@@ -55,19 +55,21 @@
 
 - name: Copy the bot
   ansible.builtin.copy:
-    src: bot/bot.py
-    dest: "{{ bot_dir }}/bot.py"
+    src: bot/{{ item }}
+    dest: "{{ bot_dir }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
+  loop: [bot.py, slash.py]
   notify: Restart the bot
 
-# Secret: filled in by "just discord", and never overwritten or committed.
+# Secret: filled in by "just discord" and "just discord-bot", and never overwritten or committed.
 - name: Create the webhook file (first run only)
   ansible.builtin.copy:
     content: |
       DISCORD_WEBHOOK=
       DISCORD_ALERT_WEBHOOK=
+      DISCORD_BOT_TOKEN=
     dest: "{{ bot_dir }}/discord.env"
     force: false
     owner: root
@@ -95,8 +97,11 @@
   changed_when: false
   failed_when: image.rc not in [0, 1]
 
-- name: Download the container image
-  ansible.builtin.command: "podman pull --quiet {{ bot_image }}"
+- name: Build the container image
+  ansible.builtin.command:
+    argv: [podman, build, --quiet, --build-arg, "BASE={{ bot_base_image }}", --tag, "{{ bot_image }}", "{{ playbook_dir }}/bot"]
+  environment:
+    TMPDIR: "{{ container_dir }}/tmp"
   when: image.rc == 1
   changed_when: true
 

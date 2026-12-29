@@ -70,6 +70,10 @@ lag since="today":
 discord:
     @tools/discord-setup
 
+# Turn on the bot's commands: asks for a bot token, then prints the invite link
+discord-bot:
+    @tools/discord-setup --bot
+
 # Show or change the bot's time zone: just timezone AEDT | AEST | Australia/Perth
 timezone zone="":
     @tools/set-timezone {{ if zone == "" { "" } else { quote(zone) } }} && ansible-playbook site.yml --tags bot || [ $? -eq 3 ]

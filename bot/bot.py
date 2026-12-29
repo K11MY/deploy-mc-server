@@ -2,6 +2,7 @@
 
 Runs in a container with read-only access to the server's log and to a status file the host writes every minute.
 It has no way to control the server. Without a webhook it only prints what it would post.
+With a bot token it also answers slash commands; see slash.py.
 """
 import collections, datetime, glob, gzip, json, os, queue, random, re, sys, threading, time, urllib.error, urllib.request
 import zoneinfo
@@ -109,7 +110,7 @@ def save():
 
 
 state = load()
-for key, empty in (('players', []), ('online', {}), ('deaths', {}), ('day', {}), ('alerts', {}), ('seen', {})):
+for key, empty in (('players', []), ('online', {}), ('since', {}), ('deaths', {}), ('day', {}), ('alerts', {}), ('seen', {})):
     state.setdefault(key, empty)
 
 
@@ -144,6 +145,7 @@ def event(line):
         name = m[1]
         if m[2] == 'joined':
             state['online'].setdefault(name, now)
+            state['since'].setdefault(name, now)
             if name not in state['players']:
                 state['players'].append(name)
                 post(f'🎉 **{safe(name)}** joined for the first time. Welcome! ({count()})')
@@ -152,15 +154,23 @@ def event(line):
         elif name in state['online']:
             played(name, now)
             del state['online'][name]
+            state['since'].pop(name, None)
             leaving[name] = now
     elif m := AWARD.match(text):
         icon = {'made': '🏆', 'reached': '🎯', 'completed': '🌟'}[m[2].split()[0]]
         today()['awards'][m[1]] = today()['awards'].get(m[1], 0) + 1
-        post(f'{icon} **{safe(m[1])}** {m[2].replace("made the advancement", "earned")} **{safe(m[3])}**')
+        post(f'{icon} **{safe(m[1])}** {m[2].replace("made the advancement", "earned")} **{safe(title(m[3]))}**')
     elif (m := DEATH.match(text)) and m[1] in state['players']:
-        n = state['deaths'][m[1]] = state['deaths'].get(m[1], 0) + 1
+        n = state['deaths'][m[1]] = max(state['deaths'].get(m[1], 0), state['seen'].get('deaths', {}).get(m[1], 0)) + 1
         today()['deaths'].append(f'{m[1]} {m[2]}'[:200])
         post(f'💀 **{safe(m[1])}** {safe(m[2])} (death #{n})')
+
+
+def title(text):
+    """Some mods have no English titles, so the log shows advancement.create.andesite_casing."""
+    if re.fullmatch(r'advancements?\.[\w./]+', text):
+        return text.removesuffix('.title').replace('/', '.').split('.')[-1].replace('_', ' ').title()
+    return text
 
 
 def goodbyes():
@@ -204,6 +214,7 @@ def read_log():
                 for name in list(state['online']):   # the server restarted
                     played(name, time.time())
                     del state['online'][name]
+                state['since'] = {}
                 state.update(log=first, offset=0)
             f.seek(state['offset'])
             data = f.read(4_000_000)
@@ -251,6 +262,7 @@ def read_status():
           'Monitoring is working again.', YELLOW)
     if time.time() - s['time'] > 5 * MINUTE:
         return
+    state['seen']['deaths'] = {n: p['deaths'] for n, p in s.get('people', {}).items()}   # the game's own count, from before this bot existed
     up = s['state'] == 'active'
     check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** The watchdog should restart it within a few minutes.',
           'The server is answering again.')
@@ -317,6 +329,9 @@ def main():
         sys.exit(0 if ok else 'The test failed: check the webhook')
     say('Started' + ('' if MAIN else ' without a webhook: messages are only printed here'))
     threading.Thread(target=sender, daemon=True).start()
+    if token := env('DISCORD_BOT_TOKEN', '').strip():
+        import slash
+        threading.Thread(target=slash.run, args=(token, state, STATUS, safe, length, say), daemon=True).start()
     while True:
         for work in (read_log, goodbyes, read_status, recap):
             try:

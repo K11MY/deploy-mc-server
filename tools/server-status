@@ -5,6 +5,7 @@ With --errors, also lists errors and crash reports from the last 24 hours.
 With --json FILE, writes the readings to a file for the Discord bot instead.
 """
 import collections, json, os, re, shutil, sys, time
+import playerstats
 from theme import ansi
 from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
 
@@ -27,7 +28,7 @@ def row(label, text, bad=False, warn=False):
 
 
 def write_json(path):
-    s = show(unit, 'ActiveState', 'NRestarts', 'InvocationID', 'ActiveEnterTimestampMonotonic')
+    s = show(unit, 'ActiveState', 'NRestarts', 'InvocationID', 'ActiveEnterTimestampMonotonic', 'MemoryCurrent')
     state = s.get('ActiveState', 'unknown')
     if state == 'inactive' and show(main['service_name'] + '-backup.service', 'ActiveState').get('ActiveState') == 'activating':
         state = 'backup'
@@ -35,7 +36,8 @@ def write_json(path):
            'uptime': time.clock_gettime(time.CLOCK_MONOTONIC) - int(s.get('ActiveEnterTimestampMonotonic') or 0) / 1e6}
     if state == 'active':
         try:
-            out.update(players=ping()['players']['online'], answers=True)
+            p = ping()['players']
+            out.update(players=p['online'], max_players=p['max'], answers=True)
         except (OSError, ValueError, KeyError, IndexError):
             pass
         out['lag'] = run('journalctl', '-q', '-o', 'cat', f'_SYSTEMD_INVOCATION_ID={s["InvocationID"]}').count("Can't keep up")
@@ -52,6 +54,18 @@ def write_json(path):
     for name, folder in (('The system disk', '/'), ('The Minecraft disk', base)):
         d = shutil.disk_usage(folder)
         out['disks'].append({'name': name, 'percent': 100 * d.used / (d.used + d.free), 'free_gb': d.free / 2**30})
+    out['memory_gb'] = int(s['MemoryCurrent']) / 2**30 if s.get('MemoryCurrent', '').isdigit() else 0
+    out['version'] = f'{main["minecraft_version"]}, NeoForge {main["neoforge_version"]}'
+    try:
+        with open(path) as f:
+            before = json.load(f).get('people', {})
+    except (OSError, ValueError):
+        before = {}
+    try:   # alerts must keep working even if the statistics cannot be read
+        out['people'] = playerstats.people(os.path.join(base, 'server'), path + '.titles', before)
+    except Exception as e:
+        print(f'Could not read the player statistics: {e!r}', file=sys.stderr)
+        out['people'] = before
     with open(path + '.new', 'w') as f:
         json.dump(out, f)
     os.chmod(path + '.new', 0o644)

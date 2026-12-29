@@ -11,7 +11,7 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
 | `tools/dashboard` | Full-screen dashboard behind `just ui` |
 | `tools/server-status` | Health summary behind `just status` |
-| `bot/bot.py` | Discord bot |
+| `bot/` | Discord bot: `bot.py` posts, `slash.py` answers commands |
 | `tools/discord-setup` | Stores the Discord webhook, behind `just discord` |
 | `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
 | `tools/apply-updates` | Change the pinned versions in `vars/` |
@@ -63,6 +63,9 @@ It runs in a Podman container and can only read the server's log and a status fi
     just bot-install            # also part of just install
     just discord                # paste the webhook URL; it is stored outside this repository
     just bot                    # what it has posted
+
+For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`), create an application in the
+[Discord Developer Portal](https://discord.com/developers/applications), copy its bot token, run `just discord-bot` and open the link it prints.
 
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
 `just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;
