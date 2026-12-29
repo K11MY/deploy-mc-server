@@ -1,0 +1,184 @@
+"""Slash commands and daily games, played through with pretend Discord interactions."""
+import asyncio, json, time
+import pytest
+from discord import app_commands
+from mcbot import games, slash
+
+PUZZLE = {'day': '2026-12-30', 'number': 5, 'where': {'x': 100, 'z': -200, 'image': 'where-5.png', 'spawn': [0, 0], 'range': [-500, 500, -500, 500]},
+          'who': {'answer': 'Alex', 'clues': ['c1', 'c2', 'c3', 'c4', 'c5'], 'players': ['Alex', 'Bo_b']}}
+PERSON = {'played': 5025, 'deaths': 3, 'mobs': 1, 'jumps': 2, 'fish': 0, 'walked': 1500, 'mined': 4, 'crafted': 5, 'achieved': 1,
+          'achievements': [{'title': 'Stone Age', 'about': 'Mine', 'frame': 'task', 'time': 1}]}
+STATUS = {'state': 'active', 'answers': True, 'uptime': 4000, 'players': 1, 'max_players': 20, 'lag': 0, 'backup': {'age': 60, 'result': 'success'}, 'version': 'v',
+          'people': {'Alex': PERSON, 'Bo_b': PERSON | {'deaths': 9, 'achieved': 0, 'achievements': []}}}
+
+
+class User:
+    def __init__(self, id, name):
+        self.id, self.display_name = id, name
+
+
+class Interaction:
+    def __init__(self, user):
+        self.user, self.sent, self.public = user, None, []
+        self.response = self.followup = self
+
+    async def send_message(self, content=None, **k):
+        self.sent = k | {'content': content}
+
+    async def edit_message(self, **k):
+        self.sent = k
+
+    async def send_modal(self, modal):
+        self.sent = {'modal': modal}
+
+    async def send(self, text, **k):
+        self.public.append(text)
+
+
+class Client:
+    """Runs commands and presses buttons as a person would."""
+    def __init__(self, folder, bot):
+        self.folder, self.bot, self.logged = folder, bot, []
+        self.state = {'online': {'Alex': time.time() - 60}, 'since': {'Alex': time.time() - 7500}}
+        (folder / 'status/where-5.png').write_bytes(b'png')
+        self.puzzle(PUZZLE)
+        self.status()
+        self.restart()
+
+    def restart(self):
+        self.tree = slash.build(self.state, str(self.folder / 'status/status.json'), str(self.folder / 'state/state.json'), self.bot.safe, self.bot.length, self.logged.append)[1]
+
+    def puzzle(self, p):
+        (self.folder / 'status/games.json').write_text(json.dumps(p))
+
+    def status(self, **k):
+        (self.folder / 'status/status.json').write_text(json.dumps(STATUS | {'time': time.time()} | k))
+
+    def run(self, name, user=None, **k):
+        i = Interaction(user or User(1, 'Al'))
+        asyncio.run(self._callback(self.tree.get_command(name).callback, i, k))
+        return i.sent
+
+    async def _callback(self, f, i, k):
+        await f(i, **k)
+
+    def press(self, shown, label, user=None, pick=None):
+        button = next(c for c in shown['view'].children if (getattr(c, 'label', None) or 'menu').startswith(label))
+        if pick:
+            button._values = [pick]
+        i = Interaction(user or User(1, 'Al'))
+        asyncio.run(self._callback(button.callback, i, {}))
+        return i.public[0] if i.public else i.sent
+
+    def guess(self, shown, x, z, user=None):
+        async def go():
+            i = Interaction(user or User(1, 'Al'))
+            await next(c for c in shown['view'].children if c.label == 'Guess').callback(i)
+            modal = i.sent['modal']
+            modal.x._value, modal.z._value = str(x), str(z)
+            i = Interaction(user or User(1, 'Al'))
+            await modal.on_submit(i)
+            return i.sent
+        return asyncio.run(go())
+
+    def scores(self):
+        return json.loads((self.folder / 'state/games.json').read_text())
+
+
+@pytest.fixture
+def client(bot):
+    return Client(bot.folder, bot)
+
+
+def text(shown):
+    return shown['embed'].description or ''
+
+
+def test_every_command_is_valid_for_discord(client):
+    names = {c.name for c in client.tree.get_commands()}
+    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games'}
+    for c in client.tree.get_commands():
+        assert 0 < len(c.to_dict(client.tree)['description']) <= 100
+
+
+def test_lookups(client):
+    assert '**Alex**, for 2h 5m' in text(client.run('who'))
+    assert text(client.run('deaths')).splitlines()[0] == r'🥇 **Bo\_b**: 9'
+    assert '1h 23m' in text(client.run('playtime'))
+    assert 'Stone Age' in text(client.run('achievements', player='alex'))
+    assert client.run('player', player='nobody')['ephemeral']
+    assert client.run('player', player='ALEX')['embed'].title == 'Alex'
+    for key in slash.TOP:
+        assert client.run('top', what=app_commands.Choice(name='x', value=key))['embed'].description
+
+
+@pytest.mark.parametrize(('now', 'title'), [({}, 'running'), ({'answers': False, 'uptime': 9}, 'starting'), ({'answers': False}, 'not answering'), ({'state': 'inactive', 'answers': False}, 'is off'),
+                                            ({'state': 'backup', 'answers': False}, 'Backing up'), ({'time': 1}, 'Unknown')])
+def test_status_titles(client, now, title):
+    client.status(**now)
+    assert title in client.run('status')['embed'].title
+
+
+def test_missing_files_do_not_break_commands(client):
+    for f in ('status.json', 'games.json'):
+        (client.folder / 'status' / f).unlink()
+    assert 'Unknown' in client.run('status')['embed'].title
+    assert 'not running' in text(client.run('who'))
+    assert client.run('whereisthis')['content'] and client.run('playerdle')['content'] and client.run('games')['embed']
+
+
+def test_where_win_survives_a_restart(client):
+    k = client.run('whereisthis')
+    assert k['ephemeral'] and '**5** guesses' in text(k) and '100' not in text(k).split('Explored')[0]
+    assert 'whole numbers' in client.guess(k, 'abc', 5)['content']
+    k = client.guess(k, 1000, -200)
+    assert 'about 900 blocks off, go ⬅️' in text(k)
+    client.restart()
+    k = client.guess(client.run('whereisthis'), 150, '−200')
+    assert 'found it' in text(k) and '4 points' in text(k)
+    shared = client.press(k, 'Share')
+    assert '2/5' in shared and '100' not in shared
+    assert client.scores()['people']['1']['points'] == 4
+
+
+def test_where_stops_after_five_guesses(client):
+    first = k = client.run('whereisthis')
+    for _ in range(5):
+        k = client.guess(k, 5000, 5000)
+    assert 'X 100, Z -200' in text(k) and 'X/5' in client.press(k, 'Share')
+    client.guess(first, 100, -200)
+    assert client.scores()['people']['1'] == {'points': 0, 'games': 1, 'streak': 1, 'last': 5, 'name': 'Al'}
+
+
+def test_playerdle(client):
+    first = client.run('playerdle')
+    assert 'c1' in text(first) and 'c2' not in text(first)
+    assert next(c for c in first['view'].children if getattr(c, 'label', None) == 'Lock in').disabled
+    k = client.press(first, 'Another')
+    client.press(first, 'Another')   # a double click must not cost a second clue
+    assert 'c2' in text(k) and '**4 points**' in text(k)
+    k = client.press(k, 'menu', pick='Alex')
+    done = client.press(k, 'Lock in Alex')
+    client.press(k, 'Lock in Alex')
+    assert 'Correct' in text(done) and client.scores()['people']['1']['points'] == 4
+    assert 'Alex' not in client.press(done, 'Share')
+    bo = User(2, 'Bo')
+    lost = client.press(client.press(client.run('playerdle', bo), 'menu', bo, pick='Bo_b'), 'Lock in Bo_b', bo)
+    assert 'It was Alex' in text(lost) and client.scores()['people']['2']['points'] == 0
+
+
+def test_next_day_streaks_and_recap(client):
+    old = client.run('whereisthis')
+    client.guess(old, 100, -200)
+    client.puzzle(PUZZLE | {'number': 6, 'who': None})
+    assert 'has ended' in client.guess(old, 1, 1)['content'] and 'no Playerdle' in client.run('playerdle')['content']
+    client.guess(client.run('whereisthis'), 100, -200)
+    assert '10 points in 2 games, 🔥 2 days' in text(client.run('games'))
+    assert '**Al** 5' in client.bot.games_today()
+    client.puzzle(PUZZLE | {'number': 9})
+    assert '🔥' not in text(client.run('games')) and client.bot.games_today() is None
+
+
+@pytest.mark.parametrize(('x', 'z', 'arrow'), [(0, 500, '⬆️'), (-500, 500, '↗️'), (-500, 0, '➡️'), (-500, -500, '↘️'), (0, -500, '⬇️'), (500, -500, '↙️'), (500, 0, '⬅️'), (500, 500, '↖️')])
+def test_arrows_point_at_the_answer(x, z, arrow):
+    assert games.judge(x, z, {'x': 0, 'z': 0})[1] == arrow

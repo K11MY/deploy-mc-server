@@ -1,0 +1,18 @@
+---
+- name: Pretend that there is an old server
+  hosts: minecraft
+  gather_facts: false
+  vars_files: ../../vars/main.yml
+  tasks:
+    - name: Create the old server folder
+      ansible.builtin.file:
+        path: "{{ old_server_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Give it a whitelist and an operator list
+      ansible.builtin.copy:
+        content: "[]\n"
+        dest: "{{ old_server_dir }}/{{ item }}"
+        mode: "0644"
+      loop: [whitelist.json, ops.json]

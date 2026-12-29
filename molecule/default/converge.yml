@@ -1,0 +1,3 @@
+---
+- name: Install everything
+  import_playbook: ../../site.yml

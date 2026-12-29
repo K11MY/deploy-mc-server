@@ -1,9 +1,8 @@
 """Makes each day's puzzles for the Discord bot from the real world and player statistics."""
 import datetime, glob, gzip, json, math, os, random, zoneinfo
-import worldmap
+from . import worldmap
 
 ACROSS = 8                 # map size in chunks
-HOME_TICKS = 30 * 60 * 20  # skip places where people have spent 30 minutes or more, so nobody's base is given away
 pick = random.SystemRandom()
 
 
@@ -29,7 +28,7 @@ def where_is_this(server, folder, number, used):
             continue
         looked += 1
         chunks = [world.chunk(*a) for a in area]
-        if None in chunks or max(c.get('InhabitedTime', 0) for c in chunks) >= HOME_TICKS:
+        if None in chunks:
             continue
         rows, kinds = worldmap.draw(chunks, ACROSS)
         share = max(kinds.values()) / sum(kinds.values())

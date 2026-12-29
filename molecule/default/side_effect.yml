@@ -1,0 +1,4 @@
+---
+# Backs up, stops, reinstalls and starts the server, as "just upgrade" does
+- name: Upgrade
+  import_playbook: ../../upgrade.yml

@@ -1,6 +1,6 @@
 """Discord slash commands. They only read; nothing here can control the server.
 
-Used by bot.py when DISCORD_BOT_TOKEN is set. "python slash.py --check" reads a token from stdin and prints the invite link.
+Used by bot.py when DISCORD_BOT_TOKEN is set. "python -m mcbot.slash --check" reads a token from stdin and prints the invite link.
 """
 import asyncio, json, os, sys, time, urllib.error, urllib.request
 
@@ -18,7 +18,7 @@ TOP = {   # key in the statistics: (choice shown in Discord, how to print the va
 
 def build(state, status_file, state_file, safe, length, say):
     import discord
-    import games
+    from . import games
     from discord import app_commands
     client = discord.Client(intents=discord.Intents(guilds=True), allowed_mentions=discord.AllowedMentions.none())
     tree = app_commands.CommandTree(client)

@@ -11,6 +11,10 @@
     - name: Set up the server
       ansible.builtin.import_tasks: tasks/server.yml
 
+    - name: Install the tools
+      ansible.builtin.import_tasks: tasks/tools.yml
+      tags: [tools, bot]
+
     - name: Build the player packs
       ansible.builtin.import_tasks: tasks/client-pack.yml
 

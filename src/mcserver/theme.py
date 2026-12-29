@@ -24,7 +24,7 @@ def nearest(theme):
     out = {}
     for name in THEMES[theme]:
         want = rgb(theme, name)
-        out[name] = min((n for n in standard if n not in out.values()), key=lambda n: sum((a - b) ** 2 for a, b in zip(standard[n], want)))
+        out[name] = min((n for n in standard if n not in out.values()), key=lambda n: sum((a - b) ** 2 for a, b in zip(standard[n], want, strict=False)))
     return out
 
 

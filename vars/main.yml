@@ -63,12 +63,26 @@ container_dir: /home/Minecraft/containers
 # ---- Colours of just ui, status and health: mocha or frappe ----
 dashboard_theme: mocha
 
+# ---- uv, which installs the Python tools ----
+uv_version: "0.14.0"
+uv_sha256: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+uv_dir: "{{ base_dir }}/uv"
+tools_venv: "{{ base_dir }}/venv"
+
 # ---- Worked out from the settings above; no need to edit ----
 server_mods: "{{ mods | selectattr('side', 'in', ['both', 'server']) | list }}"
 client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"
 bundled_mods: "{{ client_mods | selectattr('source', 'defined') | selectattr('source', 'equalto', 'curseforge') | list }}"
 neoforge_args: "libraries/net/neoforged/neoforge/{{ neoforge_version }}/unix_args.txt"
 # Named after its contents, so changing them builds a new image
-bot_image: "localhost/minecraft-bot:{{ (lookup('file', playbook_dir ~ '/bot/Dockerfile') ~ lookup('file', playbook_dir ~ '/bot/requirements.txt') ~ lookup('file', playbook_dir ~ '/bot/bot.py') ~ lookup('file', playbook_dir ~ '/bot/slash.py') ~ lookup('file', playbook_dir ~ '/bot/games.py')) | hash('sha256') | truncate(12, true, '') }}"
+bot_image: "localhost/minecraft-bot:{{ (lookup('file', *bot_files, wantlist=true) | join | hash('sha256'))[:12] }}"
+bot_files:
+  - "{{ playbook_dir }}/Dockerfile"
+  - "{{ playbook_dir }}/pyproject.toml"
+  - "{{ playbook_dir }}/uv.lock"
+  - "{{ playbook_dir }}/src/mcbot/__init__.py"
+  - "{{ playbook_dir }}/src/mcbot/bot.py"
+  - "{{ playbook_dir }}/src/mcbot/games.py"
+  - "{{ playbook_dir }}/src/mcbot/slash.py"
 systemd_dir: /etc/systemd/system
 sbin_dir: /usr/local/sbin

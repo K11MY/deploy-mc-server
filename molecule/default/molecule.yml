@@ -1,0 +1,33 @@
+---
+# Installs everything on a clean Ubuntu machine with systemd, and starts a real Minecraft server.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: molecule/default/requirements.yml
+driver:
+  name: docker
+platforms:
+  - name: mc-ci
+    groups: [minecraft]
+    image: ubuntu:26.04
+    dockerfile: Dockerfile.j2
+    command: /sbin/init
+    privileged: true          # systemd, and the bot's container inside this one
+    cgroupns_mode: host
+    tmpfs:
+      /run: rw
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - mc-ci-data:/home/Minecraft
+      - "${MOLECULE_PROJECT_DIRECTORY}:${MOLECULE_PROJECT_DIRECTORY}:ro"   # the tools run from the repository
+provisioner:
+  name: ansible
+  options:
+    extra-vars: "java_xms=1G java_xmx=3G"
+  config_options:
+    defaults:
+      callback_result_format: yaml
+verifier:
+  name: ansible
+scenario:
+  test_sequence: [dependency, syntax, create, prepare, converge, idempotence, verify, side_effect, verify, destroy]

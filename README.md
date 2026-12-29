@@ -9,12 +9,11 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 | `justfile` | Short commands for everything below |
 | `site.yml` | Install, or apply a settings change |
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
-| `tools/dashboard` | Full-screen dashboard behind `just ui` |
-| `tools/server-status` | Health summary behind `just status` |
-| `bot/` | Discord bot: `bot.py` posts, `slash.py` answers commands |
+| `src/mcserver/` | The Python tools: status, dashboard, updates, maps and daily puzzles |
+| `src/mcbot/` | Discord bot: `bot.py` posts, `slash.py` answers commands, `games.py` runs the daily games |
 | `tools/discord-setup` | Stores the Discord webhook, behind `just discord` |
-| `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
-| `tools/apply-updates` | Change the pinned versions in `vars/` |
+| `tests/` | Tests for the tools and the bot |
+| `molecule/` | Installs everything on a clean machine and starts a real server |
 
 ## Install
 
@@ -68,12 +67,23 @@ It runs in a Podman container and can only read the server's log and a status fi
 For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`), create an application in the
 [Discord Developer Portal](https://discord.com/developers/applications), copy its bot token, run `just discord-bot` and open the link it prints.
 
-`/whereisthis` and `/playerdle` are daily games made from the real world and player statistics by `tools/dailygames.py`, at midnight in
-`bot_timezone`. `/games` is the leaderboard. Maps skip places where people have spent 30 minutes or more, so they do not give bases away.
+`/whereisthis` and `/playerdle` are daily games made from the real world and player statistics by `src/mcserver/dailygames.py`, at midnight in
+`bot_timezone`. `/games` is the leaderboard. Maps can show any explored place, bases included.
 
-The container is built from `bot/Dockerfile`. The server builds its own copy with `just bot-install`; GitHub also publishes one to
-`ghcr.io/k11my/minecraft-discord-bot` whenever `bot/` changes.
+The container is built from `Dockerfile`. The server builds its own copy with `just bot-install`; GitHub also publishes one to
+`ghcr.io/k11my/minecraft-discord-bot` from `main`, after every check has passed.
 
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
 `just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;
 AEST means Brisbane time, which has no daylight saving. The recap time is `bot_recap_time` in `vars/main.yml`.
+
+## Develop
+
+The Python code is one [uv](https://docs.astral.sh/uv/) project; `uv.lock` pins every package.
+
+    just test                   # lint and tests, about 20 seconds
+    uv lock --upgrade           # move to newer packages
+
+GitHub runs these on every push, then installs the whole playbook on a clean Ubuntu machine with Molecule: it starts a real Minecraft
+server, checks that a second run changes nothing, and does a full upgrade. Only then is the bot's image published.
+Nothing is deployed to your server automatically: run `git pull && just install` there.

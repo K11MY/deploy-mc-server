@@ -1,0 +1,284 @@
+import hashlib, io, json, os, pty, select, shutil, struct, subprocess, sys, time, zipfile, zlib
+import pytest
+from conftest import ROOT, make_chunk, terrain, write_region
+from mcserver import dailygames, modlib, playerstats, theme, worldmap
+
+
+# ---- Maps ----
+def test_map_reads_the_right_blocks(server):
+    world = worldmap.World(str(server / 'world'))
+    assert len(world.where) == 24 * 24
+    for wrapped in (2, 3):   # both ways the game stores block names
+        top = worldmap.surface(world.chunk(wrapped, 5))
+        assert top == [(terrain(wrapped * 16 + i % 16, 80 + i // 16), 70) for i in range(256)]
+    assert world.chunk(99, 99) is None
+
+
+def test_map_skips_unfinished_and_damaged_chunks(tmp_path):
+    region = tmp_path / 'dimensions/minecraft/overworld/region'
+    write_region(region, [make_chunk(0, 0, terrain) | {'Status': 'minecraft:noise'}, make_chunk(1, 0, terrain)])
+    raw = bytearray((region / 'r.0.0.mca').read_bytes())
+    world = worldmap.World(str(tmp_path))
+    assert world.chunk(0, 0) is None and world.chunk(1, 0)
+    raw[world.where[1, 0][1] + 5:] = b'\xff' * 50
+    (region / 'r.0.0.mca').write_bytes(raw)
+    assert world.chunk(1, 0) is None
+
+
+def test_png_is_valid():
+    data = worldmap.png([[(255, 0, 0), (0, 255, 0)]], 3)
+    assert data[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', data[16:24]) == (6, 3)
+    at = data.index(b'IDAT')
+    assert zlib.decompress(data[at + 4:at + 4 + struct.unpack('>I', data[at - 4:at])[0]]) == (b'\0' + b'\xff\0\0' * 3 + b'\0\xff\0' * 3) * 3
+
+
+def test_known_colours():
+    c = worldmap.colour
+    assert c('minecraft:water') == worldmap.WATER and c('minecraft:spruce_leaves') != c('minecraft:oak_leaves')
+    assert c('minecraft:snow') != c('minecraft:sand') and c('some:unknown_thing') == worldmap.OTHER
+
+
+# ---- Daily puzzles and statistics ----
+def test_puzzles_are_made_once_a_day(server, tmp_path):
+    dailygames.make(str(server), str(tmp_path), 'Australia/Sydney')
+    first = (tmp_path / 'games.json').read_text()
+    dailygames.make(str(server), str(tmp_path), 'Australia/Sydney')
+    assert (tmp_path / 'games.json').read_text() == first
+    g = json.loads(first)
+    assert g['number'] == 1 and (tmp_path / g['where']['image']).exists() and g['where']['spawn'] == [8, -16]
+    assert 64 <= g['where']['x'] <= 24 * 16 - 64
+    assert g['who']['players'] == ['Alex', 'Bo_b', 'Cy']   # the visitor has not played for long enough
+    assert len(g['who']['clues']) == 5 and all(g['who']['clues']) and g['who']['answer'] not in ''.join(g['who']['clues'])
+    for n in range(2, 5):
+        (tmp_path / 'games.json').write_text(json.dumps(json.loads((tmp_path / 'games.json').read_text()) | {'day': '2020-01-01'}))
+        dailygames.make(str(server), str(tmp_path), 'UTC')
+        assert json.loads((tmp_path / 'games.json').read_text())['number'] == n
+    assert sorted(p.name for p in tmp_path.glob('*.png')) == ['where-3.png', 'where-4.png']
+
+
+def test_one_broken_game_does_not_stop_the_other(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(dailygames, 'where_is_this', lambda *a: 1 / 0)
+    dailygames.make(str(server), str(tmp_path), 'UTC')
+    g = json.loads((tmp_path / 'games.json').read_text())
+    assert g['where'] is None and g['who']
+
+
+def test_clues_handle_new_players():
+    assert len(dailygames.clues('Al', {'minecraft:custom': {'minecraft:sleep_in_bed': 1}})) == 5
+    assert any('**once**' in c for c in dailygames.clues('Al', {'minecraft:custom': {'minecraft:sleep_in_bed': 1}}))
+
+
+def test_statistics(server, tmp_path):
+    p = playerstats.people(str(server), str(tmp_path / 'titles'), {})
+    assert set(p) == {'Alex', 'Bo_b', 'Cy', 'Visitor'}
+    a = p['Alex']
+    assert (a['played'], a['deaths'], a['walked'], a['mined'], a['achieved']) == (3600, 7, 1500, 14, 2)
+    assert [(x['title'], x['time']) for x in a['achievements']] == [('Brass Casing', 1798549200), ('Stone Age', 1798546702)]
+
+
+def test_statistics_keep_old_numbers_while_a_file_is_written(server, tmp_path):
+    copy = tmp_path / 's'
+    shutil.copytree(server, copy)
+    (copy / 'world/players/stats/u1.json').write_text('{"stats": {')
+    assert playerstats.people(str(copy), str(tmp_path / 'titles'), {'Alex': 'before'})['Alex'] == 'before'
+
+
+# ---- Mod updates ----
+@pytest.mark.parametrize(('spec', 'ok'), [('[26.4,26.5)', True), ('[26.4]', False), ('[26.4.1]', True), ('(,26.4)', False), ('[26.4.2,)', False), ('', True), (None, True), ('26.4', True), ('[1,2),[26,27)', True)])
+def test_version_ranges(spec, ok):
+    assert modlib.accepts(spec, '26.4.1') is ok
+
+
+def jar(spec):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as z:
+        z.writestr('META-INF/neoforge.mods.toml', f'[[dependencies.x]]\nmodId = "minecraft"\nversionRange = "{spec}"\n')
+    return out.getvalue()
+
+
+@pytest.fixture
+def pinned(tmp_path, monkeypatch):
+    """A repository with one pinned mod, and a pretend Modrinth and NeoForge."""
+    old, new = jar('[26.4,27)'), jar('[26.4.1,27)')
+    sha = lambda b: hashlib.sha512(b).hexdigest()
+    (tmp_path / 'vars').mkdir()
+    (tmp_path / 'vars/main.yml').write_text('minecraft_version: "26.4.1"\nneoforge_version: "26.4.1.7-beta"\nneoforge_installer_sha256: "x"\n')
+    (tmp_path / 'vars/mods.yml').write_text(f'mods:\n  - name: jade\n    side: server\n    version: "1"\n    file: "jade-1.jar"\n    url: "u"\n    size: 1\n    sha1: a\n    sha512: {sha(old)}\n')
+    for k, v in {'ROOT': '', 'MAIN': 'vars/main.yml', 'MODS': 'vars/mods.yml', 'PREVIOUS': 'vars/previous'}.items():
+        monkeypatch.setattr(modlib, k, str(tmp_path / v))
+    listing = [{'id': str(i), 'version_number': v, 'version_type': t, 'date_published': d, 'dependencies': [], 'files': [{'primary': True, 'filename': f'jade-{v}.jar', 'url': 'https://x/' + v, 'hashes': {'sha512': sha(b)}}]}
+               for i, (v, t, d, b) in enumerate([('1', 'release', '2026-01', old), ('2', 'release', '2026-02', new), ('3', 'beta', '2026-03', new)])]
+    web = {'new': new}
+
+    def fetch(url):
+        if 'api.modrinth.com' in url:
+            return json.dumps(listing).encode()
+        if 'api/maven' in url:
+            return json.dumps({'versions': ['26.4.1.7-beta', '26.4.1.10-beta', '26.4.0.99', '26.4.1.9']}).encode()
+        return b'f' * 64 if url.endswith('.sha256') else web['new']
+    monkeypatch.setattr(modlib, 'fetch', fetch)
+    monkeypatch.setattr(modlib, 'fetch_json', lambda u: json.loads(fetch(u)))
+    return tmp_path, web
+
+
+def command(monkeypatch, module, *args):
+    monkeypatch.setattr(sys, 'argv', ['x', *args])
+    try:
+        module.cli()
+    except SystemExit as e:
+        return e.code or 0
+    return 0
+
+
+def test_update_and_undo(pinned, monkeypatch, capsys):
+    from mcserver import apply_updates, check_updates
+    folder, _ = pinned
+    before = (folder / 'vars/mods.yml').read_text()
+    assert command(monkeypatch, check_updates) == 0
+    out = capsys.readouterr().out
+    assert '1 -> 2 [release' in out and '26.4.1.7-beta -> 26.4.1.10-beta' in out   # a beta is not offered for a release
+    assert command(monkeypatch, apply_updates, 'jade', '--neoforge') == 0
+    assert 'version: "2"' in (folder / 'vars/mods.yml').read_text() and '26.4.1.10-beta' in (folder / 'vars/main.yml').read_text()
+    assert command(monkeypatch, apply_updates, '--undo') == 0
+    assert (folder / 'vars/mods.yml').read_text() == before
+    assert command(monkeypatch, apply_updates, '--undo') == 'Nothing to undo'
+
+
+@pytest.mark.parametrize(('bad', 'why'), [(b'tampered', 'checksum'), (None, 'only accepts')])
+def test_bad_downloads_are_refused(pinned, monkeypatch, capsys, bad, why):
+    from mcserver import apply_updates
+    folder, web = pinned
+    before = (folder / 'vars/mods.yml').read_text()
+    if bad:
+        web['new'] = bad
+    else:
+        monkeypatch.setattr(modlib, 'wrong_minecraft', lambda *a: '[26.4]')
+    assert command(monkeypatch, apply_updates, '--all') == 1
+    assert why in capsys.readouterr().out and (folder / 'vars/mods.yml').read_text() == before
+
+
+def test_wrong_minecraft():
+    assert modlib.wrong_minecraft(jar('[26.4]'), '26.4.1') == '[26.4]' and modlib.wrong_minecraft(jar('[26.4,)'), '26.4.1') is None
+
+
+# ---- The repository's own settings ----
+def test_pinned_mods_are_complete():
+    main, mods = modlib.load()
+    assert len({m['name'] for m in mods}) == len(mods) and main['accept_eula'] in (True, False)
+    for m in mods:
+        assert m['side'] in ('both', 'client', 'server') and len(m['sha512']) == 128 and len(m['sha1']) == 40 and m['url'].startswith('https://'), m['name']
+        assert m['side'] == 'server' or m['curseforge_file'], m['name']
+
+
+@pytest.mark.parametrize(('zone', 'code', 'saved'), [('AEDT', 0, 'Australia/Sydney'), ('aest', 0, 'Australia/Brisbane'), ('australia/perth', 0, 'Australia/Perth'), ('UTC', 3, 'UTC'), ('', 3, 'UTC'), ('Mars', 1, 'UTC'), ('$(id)', 1, 'UTC')])
+def test_timezone(tmp_path, zone, code, saved):
+    (tmp_path / 'vars').mkdir()
+    (tmp_path / 'vars/main.yml').write_text('a: 1\nbot_timezone: UTC   # note\nb: 2\n')
+    r = subprocess.run([sys.executable, '-m', 'mcserver.timezone', *([zone] if zone else [])], env=os.environ | {'MCSERVER_ROOT': str(tmp_path)}, capture_output=True, text=True, check=False)
+    assert r.returncode == code, r.stderr
+    assert (tmp_path / 'vars/main.yml').read_text() == f'a: 1\nbot_timezone: {saved}   # note\nb: 2\n'
+
+
+def test_themes_use_twelve_different_colours():
+    for t in theme.THEMES:
+        assert len(set(theme.nearest(t).values())) == 12
+
+
+# ---- Status and dashboard, with a pretend systemd ----
+@pytest.fixture
+def machine(tmp_path, server):
+    """Settings that point at the test server, and stand-ins for systemctl and journalctl."""
+    (tmp_path / 'vars').mkdir()
+    main = (ROOT / 'vars/main.yml').read_text().replace('base_dir: /home/Minecraft/neoforge-26.4.1', f'base_dir: {tmp_path}').replace('server-port: 25565', 'server-port: 1')
+    (tmp_path / 'vars/main.yml').write_text(main)
+    shutil.copy(ROOT / 'vars/mods.yml', tmp_path / 'vars')
+    shutil.copytree(server, tmp_path / 'server')
+    (tmp_path / 'backups').mkdir()
+    (tmp_path / 'backups/minecraft-1.tar.gz').write_bytes(b'x')
+    tools = tmp_path / 'bin'
+    tools.mkdir()
+    (tools / 'systemctl').write_text(f'''#!/bin/sh
+case "$1" in show) ;; *) echo "$*" >> {tmp_path}/calls; exit 0;; esac
+state=active; [ -e {tmp_path}/stopped ] && case "$2" in *1.service) state=inactive;; esac
+printf 'ActiveState=%s\\nSubState=x\\nNRestarts=0\\nMemoryCurrent=1073741824\\nCPUUsageNSec=1\\nInvocationID=abc\\nActiveEnterTimestampMonotonic=1\\nResult=success\\n' "$state"
+''')
+    (tools / 'journalctl').write_text('''#!/bin/sh
+case "$*" in
+*-f*) echo "Dec 29 12:00:00 host java[1]: [12:00:00] [Server thread/INFO] [minecraft/MinecraftServer]: Alex joined the game"
+      echo "Dec 29 12:00:01 host java[1]: [12:00:01] [Server thread/ERROR] [minecraft/X]: Something broke"; sleep 60;;
+*watchdog*) ;;
+*) echo "[12:00:01] [Server thread/ERROR] [minecraft/X]: Something broke"; echo "Can't keep up";;
+esac
+''')
+    for t in tools.iterdir():
+        t.chmod(0o755)
+    return tmp_path, os.environ | {'MCSERVER_ROOT': str(tmp_path), 'PATH': f'{tools}:{os.environ["PATH"]}', 'TERM': 'xterm-256color', 'LC_ALL': 'C.UTF-8'}
+
+
+def test_status_text_and_json(machine):
+    folder, env = machine
+    r = subprocess.run([sys.executable, '-m', 'mcserver.status', '--errors'], env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 1 and 'Needs attention' in r.stdout and '1x ERROR' in r.stdout and '\033' not in r.stdout, r.stderr
+    (folder / 'out').mkdir()
+    r = subprocess.run([sys.executable, '-m', 'mcserver.status', '--json', str(folder / 'out/status.json')], env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0 and not r.stderr, r.stderr
+    s = json.loads((folder / 'out/status.json').read_text())
+    assert s['state'] == 'active' and s['answers'] is False and s['lag'] == 1 and 'Alex' in s['people'] and (folder / 'out/games.json').exists()
+    (folder / 'stopped').touch()
+    subprocess.run([sys.executable, '-m', 'mcserver.status', '--json', str(folder / 'out/status.json')], env=env, check=True)
+    assert json.loads((folder / 'out/status.json').read_text())['state'] == 'inactive'
+
+
+@pytest.mark.parametrize('size', [(24, 80), (40, 150)])
+def test_dashboard(machine, size):
+    import fcntl, pyte, termios
+    folder, env = machine
+    pid, fd = pty.fork()
+    if pid == 0:
+        time.sleep(0.3)
+        os.execve(sys.executable, [sys.executable, '-m', 'mcserver.dashboard'], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', *size, 0, 0))
+    screen = pyte.Screen(size[1], size[0])
+    stream = pyte.ByteStream(screen)
+
+    def until(words):
+        end = time.time() + 15
+        while words not in '\n'.join(screen.display):
+            assert time.time() < end, '\n'.join(screen.display)
+            if select.select([fd], [], [], 0.1)[0]:
+                stream.feed(os.read(fd, 65536))
+    until('joined the game')
+    until('Something broke')
+    for key, words in (('f', 'log: problems'), ('t', 'Frappe'), ('q', '')):
+        os.write(fd, key.encode())
+        until(words)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+    assert not (folder / 'calls').exists()   # nothing was started or stopped
+
+
+def test_dashboard_asks_before_acting(machine):
+    if os.geteuid():
+        pytest.skip('the control keys need root')
+    import fcntl, termios
+    folder, env = machine
+    pid, fd = pty.fork()
+    if pid == 0:
+        time.sleep(0.3)
+        os.execve(sys.executable, [sys.executable, '-m', 'mcserver.dashboard'], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 100, 0, 0))
+
+    def press(keys, wait=1.0):
+        os.write(fd, keys)
+        end = time.time() + wait
+        while time.time() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                os.read(fd, 65536)
+    press(b'', 2)
+    press(b'r')
+    press(b'n')
+    assert not (folder / 'calls').exists()
+    press(b'r')
+    press(b'y')
+    assert (folder / 'calls').read_text() == 'restart minecraft-26-4-1.service\n'
+    os.write(fd, b'q')
+    os.waitpid(pid, 0)

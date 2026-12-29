@@ -1,6 +1,7 @@
 ---
 # Succeeds once the server started by the current service run reports "Done (".
-- name: Wait for the server to finish starting
+# No pipefail: grep -q stops reading at the first match, which would then count as a failure.
+- name: Wait for the server to finish starting  # noqa: risky-shell-pipe
   ansible.builtin.shell: |
     for i in $(seq {{ start_timeout }}); do
       id=$(systemctl show -p InvocationID --value {{ service_name }}.service)

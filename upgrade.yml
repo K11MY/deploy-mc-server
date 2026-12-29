@@ -43,7 +43,9 @@
           changed_when: true
 
         - name: Find the new backup
-          ansible.builtin.shell: "ls -1 {{ backup_dir }}/minecraft-*.tar.gz | sort | tail -n 1"
+          ansible.builtin.shell: "set -o pipefail; ls -1 {{ backup_dir }}/minecraft-*.tar.gz | sort | tail -n 1"
+          args:
+            executable: /bin/bash
           register: archive
           changed_when: false
           failed_when: archive.stdout == ''

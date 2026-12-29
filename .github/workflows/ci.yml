@@ -1,0 +1,96 @@
+# Every push is linted, tested, and installed for real on a clean machine. From main, the bot's image is then published.
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'   # weekly, to notice when a download or package disappears
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  UV_VERSION: 0.14.0
+  IMAGE: ghcr.io/k11my/minecraft-discord-bot
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: pipx install uv==$UV_VERSION && uv sync --locked --all-groups
+      - run: uv run --frozen ruff check .
+      - run: shellcheck tools/discord-setup
+      - run: uv run --frozen ansible-lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ['3.13', '3.14']   # the server's version and the bot container's version
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: pipx install uv==$UV_VERSION && uv sync --locked --python ${{ matrix.python }}
+      - run: uv run --frozen pytest
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: docker build --tag "$IMAGE:latest" .
+      - name: Check that the bot loads as it runs on the server
+        run: |
+          docker run --rm --read-only --cap-drop all "$IMAGE:latest" python -c "from mcbot import bot, slash; slash.build(bot.state, '/status/status.json', '/state/state.json', bot.safe, bot.length, print); print('ok')"
+      - run: docker save "$IMAGE:latest" | gzip > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: image, path: image.tar.gz, retention-days: 1 }
+
+  molecule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: pipx install uv==$UV_VERSION && uv sync --locked --all-groups
+      - name: Install everything on a clean machine
+        run: |
+          set -o pipefail
+          uv run --frozen molecule test 2>&1 | tee molecule.log
+      - name: Show what failed
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re
+          text = re.sub(r'\x1b\[[0-9;]*m', '', open('molecule.log', errors='replace').read())
+          print('::error title=Molecule::' + '\n'.join(text.splitlines()[-60:])[-6000:].replace('%', '%25').replace('\n', '%0A'))
+          PY
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [lint, test, image, molecule]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: image }
+      - name: Publish the image that was tested
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          gunzip -c image.tar.gz | docker load
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:latest" "$IMAGE:${GITHUB_SHA::7}"
+          docker push --all-tags "$IMAGE"

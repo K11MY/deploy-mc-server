@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Full-screen dashboard for the Minecraft server. Run it with: just ui"""
 import collections, curses, locale, os, re, shutil, signal, subprocess, sys, threading, time
-from theme import BASIC, THEMES, nearest, rgb
-from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
+from .serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
+from .theme import BASIC, THEMES, nearest, rgb
 
 NAME = main['service_name']
 GRACE = main.get('watchdog_grace_seconds', 300)
@@ -419,7 +418,7 @@ def ui(win):
             else:
                 pending = confirm_text(char)
         elif char == 'u':
-            action('Updates', sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'check-updates'), popup=True)
+            action('Updates', sys.executable, '-m', 'mcserver.check_updates', popup=True)
         elif char == 'f':
             which, scroll = (which + 1) % len(FILTERS), 0
         elif char == 't':
@@ -438,23 +437,28 @@ def ui(win):
             scroll = 0
 
 
-if not sys.stdout.isatty() or not sys.stdin.isatty():
-    sys.exit('This needs a terminal. For plain text use: just status')
-if 'utf' not in locale.nl_langinfo(locale.CODESET).lower():
-    os.environ['LC_ALL'] = 'C.UTF-8'
-locale.setlocale(locale.LC_ALL, '')
-signal.signal(signal.SIGTERM, lambda *_: sys.exit())
-every(1, read_system)
-every(5, read_players)
-every(30, read_slow)
-threading.Thread(target=follow_log, daemon=True).start()
-try:
-    curses.wrapper(ui)
-except KeyboardInterrupt:
-    pass
-finally:
-    stop.set()
-    if getattr(follow_log, 'process', None):
-        follow_log.process.terminate()
-if st.busy and st.busy != 'Updates':
-    print(f'{st.busy} is still running in the background; check with: just status')
+def cli():
+    if not sys.stdout.isatty() or not sys.stdin.isatty():
+        sys.exit('This needs a terminal. For plain text use: just status')
+    if 'utf' not in locale.nl_langinfo(locale.CODESET).lower():
+        os.environ['LC_ALL'] = 'C.UTF-8'
+    locale.setlocale(locale.LC_ALL, '')
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+    every(1, read_system)
+    every(5, read_players)
+    every(30, read_slow)
+    threading.Thread(target=follow_log, daemon=True).start()
+    try:
+        curses.wrapper(ui)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        if getattr(follow_log, 'process', None):
+            follow_log.process.terminate()
+    if st.busy and st.busy != 'Updates':
+        print(f'{st.busy} is still running in the background; check with: just status')
+
+
+if __name__ == '__main__':
+    cli()

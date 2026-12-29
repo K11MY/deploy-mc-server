@@ -1,14 +1,18 @@
 # Run "just" to see every command.
 
 service := "minecraft-26-4-1"
+bin := "../venv/bin"
+export UV_CACHE_DIR := "../uv/cache"
+export PYTHONDONTWRITEBYTECODE := "1"
 
 [private]
 default:
     @just --list --unsorted
 
-# Install Ansible (first time only)
+# Install Ansible and the tools (first time only)
 setup:
     apt-get install -y ansible-core
+    ansible-playbook site.yml --tags tools
 
 # Install the server, or apply changes made in vars/
 install *args:
@@ -16,15 +20,15 @@ install *args:
 
 # List newer mod and NeoForge builds; changes nothing
 check:
-    tools/check-updates
+    {{bin}}/check-updates
 
 # Pin newer versions: just update jade spark | --all | --neoforge
 update +mods:
-    tools/apply-updates {{mods}}
+    {{bin}}/apply-updates {{mods}}
 
 # Put back the versions from before the last update
 undo:
-    tools/apply-updates --undo
+    {{bin}}/apply-updates --undo
 
 # Back up, apply the pinned versions, roll back if the server fails to start
 upgrade *args:
@@ -40,15 +44,15 @@ backup:
 
 # Full-screen dashboard: health, players, live log, restart and backup
 ui:
-    @tools/dashboard
+    @{{bin}}/server-dashboard
 
 # Health summary: players, memory, crashes, backup, disk
 status:
-    @tools/server-status
+    @{{bin}}/server-status
 
 # Is it up, and were there any errors in the last 24 hours?
 health:
-    @tools/server-status --errors
+    @{{bin}}/server-status --errors
 
 # Follow the server log
 logs:
@@ -76,7 +80,7 @@ discord-bot:
 
 # Show or change the bot's time zone: just timezone AEDT | AEST | Australia/Perth
 timezone zone="":
-    @tools/set-timezone {{ if zone == "" { "" } else { quote(zone) } }} && ansible-playbook site.yml --tags bot || [ $? -eq 3 ]
+    @{{bin}}/set-timezone {{ if zone == "" { "" } else { quote(zone) } }} && ansible-playbook site.yml --tags bot || [ $? -eq 3 ]
 
 # What the Discord bot has posted
 bot:
@@ -94,6 +98,11 @@ backups:
 # Restart the server; the world is saved first
 restart:
     systemctl restart {{service}}.service
+
+# Run the same checks as GitHub, except the full install
+test:
+    ../uv/uv run --locked ruff check .
+    ../uv/uv run --locked pytest
 
 [private]
 _search since pattern:

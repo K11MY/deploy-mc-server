@@ -1,6 +1,6 @@
 """Server checks shared by server-status and dashboard."""
-import json, os, socket, subprocess, time
-import modlib as m
+import json, socket, subprocess
+from . import modlib as m
 
 main, _ = m.load()
 base = main['base_dir']

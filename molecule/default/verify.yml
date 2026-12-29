@@ -1,0 +1,59 @@
+---
+- name: Check the installed server
+  hosts: minecraft
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../../vars/main.yml
+    - ../../vars/mods.yml
+  vars:
+    start_timeout: 600
+    settle_seconds: 10
+  tasks:
+    - name: Wait until Minecraft is ready
+      ansible.builtin.import_tasks: ../../tasks/wait-ready.yml
+
+    - name: Check that every service runs
+      ansible.builtin.command: "systemctl is-active {{ item }}"
+      loop:
+        - "{{ service_name }}.service"
+        - "{{ service_name }}-backup.timer"
+        - "{{ service_name }}-watchdog.timer"
+        - "{{ service_name }}-bot-status.timer"
+        - "{{ service_name }}-bot.service"
+      changed_when: false
+
+    - name: Run the watchdog, a backup and the status update once
+      ansible.builtin.command: "systemctl start {{ service_name }}-{{ item }}.service"
+      loop: [watchdog, backup, bot-status]
+      changed_when: false
+
+    - name: Wait for the server after its backup
+      ansible.builtin.import_tasks: ../../tasks/wait-ready.yml
+
+    - name: Read the status as a person would
+      ansible.builtin.command: "{{ tools_venv }}/bin/server-status"
+      register: status
+      changed_when: false
+      failed_when: "'0 of 20 online' not in status.stdout or 'last run: success' not in status.stdout"
+
+    - name: Look inside the bot's container
+      ansible.builtin.command: >-
+        podman exec {{ service_name }}-bot python -c
+        "import json, os; s = json.load(open('/status/status.json')); assert 'version' in s;
+        open('/logs/latest.log').read(1); assert os.getuid() == 10001; assert os.path.exists('/state/state.json')"
+      changed_when: false
+
+    - name: Look for the player packs and the backup
+      ansible.builtin.find:
+        paths: ["{{ client_dir }}", "{{ backup_dir }}"]
+        patterns: ["*.mrpack", "*-curseforge.zip", "minecraft-*.tar.gz"]
+        size: 1k
+      register: files
+      failed_when: files.files | length < 3
+
+    - name: Check that the webhook file is private
+      ansible.builtin.stat:
+        path: "{{ bot_dir }}/discord.env"
+      register: secret
+      failed_when: secret.stat.mode != '0600' or secret.stat.pw_name != 'root'

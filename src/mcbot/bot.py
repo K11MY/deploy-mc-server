@@ -358,7 +358,7 @@ def main():
     say('Started' + ('' if MAIN else ' without a webhook: messages are only printed here'))
     threading.Thread(target=sender, daemon=True).start()
     if token := env('DISCORD_BOT_TOKEN', '').strip():
-        import slash
+        from . import slash
         threading.Thread(target=slash.run, args=(token, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
         for work in (read_log, goodbyes, read_status, recap):

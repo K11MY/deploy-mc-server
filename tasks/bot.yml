@@ -89,7 +89,7 @@
 
 - name: Build the container image
   ansible.builtin.command:
-    argv: [podman, build, --quiet, --tag, "{{ bot_image }}", "{{ playbook_dir }}/bot"]
+    argv: [podman, build, --quiet, --tag, "{{ bot_image }}", "{{ playbook_dir }}"]
   environment:
     TMPDIR: "{{ container_dir }}/tmp"
   when: image.rc == 1

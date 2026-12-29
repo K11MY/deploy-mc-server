@@ -1,0 +1,5 @@
+---
+exclude_paths: [.github/, .venv/]
+skip_list:
+  - var-naming[no-role-prefix]
+  - command-instead-of-module   # several units are stopped or started together, in one step

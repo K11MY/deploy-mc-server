@@ -26,7 +26,7 @@ if [[ ${1:-} == --bot ]]; then
     if [[ ! $token =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
         echo 'That is not a bot token. Nothing was changed.' >&2; exit 1
     fi
-    podman exec -i "$unit" python /app/slash.py --check <<< "$token" || { echo 'Nothing was changed.' >&2; exit 1; }
+    podman exec -i "$unit" python -m mcbot.slash --check <<< "$token" || { echo 'Nothing was changed.' >&2; exit 1; }
     store DISCORD_BOT_TOKEN "$token"
     systemctl restart "$unit.service"
     echo 'Saved. Once it is in your server, type / in a channel to see the commands.'
@@ -42,4 +42,4 @@ store DISCORD_WEBHOOK "$main"
 store DISCORD_ALERT_WEBHOOK "$url"
 systemctl restart "$unit.service"
 sleep 2
-podman exec "$unit" python /app/bot.py --test && echo 'Done. Look for the test messages in Discord.'
+podman exec "$unit" python -m mcbot.bot --test && echo 'Done. Look for the test messages in Discord.'

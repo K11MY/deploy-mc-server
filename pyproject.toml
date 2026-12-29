@@ -1,0 +1,42 @@
+[project]
+name = "deploy-mc-server"
+version = "1.0.0"
+description = "Ansible, tools and a Discord bot for a NeoForge Minecraft server"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["pyyaml>=6", "tzdata"]
+
+[project.scripts]
+server-status = "mcserver.status:cli"
+server-dashboard = "mcserver.dashboard:cli"
+check-updates = "mcserver.check_updates:cli"
+apply-updates = "mcserver.apply_updates:cli"
+set-timezone = "mcserver.timezone:cli"
+
+[dependency-groups]
+# What the bot's container installs; it does not need the tools above
+bot = ["discord.py>=2.7"]
+test = [{ include-group = "bot" }, "pytest>=9", "pytest-xdist>=3", "pyte>=0.8", "ruff>=0.17"]
+ansible = ["ansible-core>=2.22", "ansible-lint>=26", "molecule>=26", "molecule-plugins[docker]>=26"]
+
+[tool.uv]
+default-groups = ["test"]
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["mcserver", "mcbot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -n auto"
+
+[tool.ruff]
+line-length = 200
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "RUF"]
+ignore = ["E401", "E501", "E731", "E701", "E702", "SIM115", "SIM108", "SIM105", "B904", "B023", "RUF001", "RUF002", "RUF003", "RUF005", "RUF006", "RUF012", "UP031"]

@@ -3,7 +3,8 @@ import io, json, os, re, shutil, time, tomllib, urllib.parse, urllib.request, zi
 from concurrent.futures import ThreadPoolExecutor
 import yaml
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The repository: this package is always installed in editable mode, or MCSERVER_ROOT says where vars/ is
+ROOT = os.environ.get('MCSERVER_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAIN, MODS = (os.path.join(ROOT, 'vars', f) for f in ('main.yml', 'mods.yml'))
 PREVIOUS = os.path.join(ROOT, 'vars', 'previous')
 MAVEN = 'https://maven.neoforged.net'

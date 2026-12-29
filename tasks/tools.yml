@@ -1,0 +1,40 @@
+---
+# The Python tools behind just status, just ui and the Discord bot's updates, in their own environment built by uv.
+- name: Create the uv folder
+  ansible.builtin.file:
+    path: "{{ uv_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download uv
+  ansible.builtin.get_url:
+    url: "https://github.com/astral-sh/uv/releases/download/{{ uv_version }}/uv-x86_64-unknown-linux-gnu.tar.gz"
+    dest: "{{ uv_dir }}/uv-{{ uv_version }}.tar.gz"
+    checksum: "sha256:{{ uv_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Unpack uv
+  ansible.builtin.unarchive:
+    src: "{{ uv_dir }}/uv-{{ uv_version }}.tar.gz"
+    dest: "{{ uv_dir }}"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    owner: root
+    group: root
+
+# Uses the exact versions in uv.lock. Editable, so a "git pull" is enough to update the tools.
+- name: Install the tools
+  ansible.builtin.command:
+    cmd: "{{ uv_dir }}/uv sync --locked --no-default-groups"
+    chdir: "{{ playbook_dir }}"
+  environment:
+    UV_PROJECT_ENVIRONMENT: "{{ tools_venv }}"
+    UV_CACHE_DIR: "{{ uv_dir }}/cache"
+    UV_PYTHON: /usr/bin/python3
+    UV_PYTHON_DOWNLOADS: never
+  register: sync
+  changed_when: "'Installed' in sync.stderr or 'Uninstalled' in sync.stderr"
