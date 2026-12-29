@@ -237,14 +237,6 @@ mods:
     size: 4996532
     sha1: ddf3f6d6a7c607c905980fffdb5d8d395dbcd280
     sha512: cede2b4c63b1e9c67926709642a155ecb3637782ab2b12fdcf8f60c049986af8f8d6d30ad0726d307e19e108691fb804078c9afee8a47bafa532757efb818622
-  - name: chunky
-    side: server
-    version: "1.5.123"
-    file: "Chunky-NeoForge-1.5.123.jar"
-    url: "https://cdn.modrinth.com/data/fALzjamp/versions/3RAgpnFf/Chunky-NeoForge-1.5.123.jar"
-    size: 458292
-    sha1: 803a48971f4c2b09b1b1bfcaa53f7ce6a3506a97
-    sha512: 112a8fdc517f171fdbaa878360306081dea0241d0c04e91f18f4bd96460acc1c6ddd055ed1dbfa3016fb53ed93f999dd3b6e7eef6d4635a7d9790a14eac3d519
 
   # Client only
   - name: 3dskinlayers
@@ -343,3 +335,6 @@ mods:
     sha512: a494d1c205aea1408fec0f9e0d29af36074bc675e12d7410f8063d1e711de0dc6e23bd2239fc488ad9d5ce42fc9b60bf2edde81a4c0ddcb078df6768339a51ba
     curseforge_project: 431203
     curseforge_file: 10694475
+
+# Left out: chunky 1.5.123 crashes the server when a player joins on NeoForge 26.4.1.7-beta
+# (AbstractMethodError in PermissionResolver). Try again when a newer Chunky is released.
