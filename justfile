@@ -70,6 +70,10 @@ lag since="today":
 discord:
     @tools/discord-setup
 
+# Show or change the bot's time zone: just timezone AEDT | AEST | Australia/Perth
+timezone zone="":
+    @tools/set-timezone {{ if zone == "" { "" } else { quote(zone) } }} && ansible-playbook site.yml --tags bot || [ $? -eq 3 ]
+
 # What the Discord bot has posted
 bot:
     journalctl -u {{service}}-bot.service -o cat -n 50 -f

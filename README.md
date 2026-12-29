@@ -65,4 +65,5 @@ It runs in a Podman container and can only read the server's log and a status fi
     just bot                    # what it has posted
 
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
-Set `bot_timezone` and `bot_recap_time` in `vars/main.yml`.
+`just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;
+AEST means Brisbane time, which has no daylight saving. The recap time is `bot_recap_time` in `vars/main.yml`.
