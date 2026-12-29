@@ -63,9 +63,17 @@ def test_one_broken_game_does_not_stop_the_other(server, tmp_path, monkeypatch):
     assert g['where'] is None and g['who']
 
 
+def test_clues_never_mention_the_name():
+    items = {f'minecraft:item_{i}': i for i in range(5)}
+    for _ in range(50):
+        c = dailygames.clues({'minecraft:custom': {'minecraft:jump': 1}, 'minecraft:mined': items, 'minecraft:used': items})
+        assert len(c) == 5 and '**Item 4**, **Item 3**, **Item 2**' in c[4]
+        assert 'name' not in ' '.join(c).lower()
+
+
 def test_clues_handle_new_players():
-    assert len(dailygames.clues('Al', {'minecraft:custom': {'minecraft:sleep_in_bed': 1}})) == 5
-    assert any('**once**' in c for c in dailygames.clues('Al', {'minecraft:custom': {'minecraft:sleep_in_bed': 1}}))
+    assert len(dailygames.clues({'minecraft:custom': {'minecraft:sleep_in_bed': 1}})) == 5
+    assert any('**once**' in c for c in dailygames.clues({'minecraft:custom': {'minecraft:sleep_in_bed': 1}}))
 
 
 def test_statistics(server, tmp_path):

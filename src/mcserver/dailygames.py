@@ -46,13 +46,18 @@ def where_is_this(server, folder, number, used):
     return {'x': x, 'z': z, 'image': image, 'spawn': [spawn[0], spawn[2]], 'range': [min(xs), max(xs) + 16, min(zs), max(zs) + 16]}
 
 
-def clues(name, stats):
-    """Five clues, from vague to easy. None of them can be looked up with /player or /top."""
+def clues(stats):
+    """Five clues, from vague to easy. None mention the name, or can be looked up with /player or /top."""
     c = {k.split(':')[-1]: v for k, v in stats.get('minecraft:custom', {}).items()}
 
     def best(kind):
         things = stats.get('minecraft:' + kind)
         return nice(max(things, key=things.get)) if things else None
+
+    def top3(kind, text):
+        things = stats.get('minecraft:' + kind, {})
+        names = [nice(t) for t in sorted(things, key=things.get, reverse=True)[:3]]
+        return text.format(', '.join(f'**{n}**' for n in names)) if len(names) == 3 else None
 
     def number(key, text, scale=1.0):
         value = c.get(key, 0) / scale
@@ -66,6 +71,7 @@ def clues(name, stats):
          (b := best('dropped')) and f'Throws away **{b}** more than anything else.'],
         [(b := best('used')) and f'Most used item: **{b}**.', (b := best('mined')) and f'Favourite thing to mine: **{b}**.', (b := best('killed_by')) and f'Worst enemy: **{b}**.',
          (b := best('killed')) and f'Favourite victim: **{b}**.'],
+        [top3('mined', 'The three things they mine most: {}.'), top3('picked_up', 'The three things they pick up most: {}.'), top3('used', 'Their three most used items: {}.')],
     ]
     groups = [[t.replace('**1 hearts**', '**1 heart**').replace('**1 times**', '**once**').replace('**1 items**', '**1 item**').replace('**1 chests**', '**1 chest**').replace('**1 blocks**', '**1 block**')
                .replace('**1 seconds**', '**1 second**') for t in g if t] for g in groups]
@@ -74,8 +80,7 @@ def clues(name, stats):
         pick.shuffle(g)
         out.append(g[0] if g else None)
         spare += g[1:]
-    out = [t or (spare.pop() if spare else 'Has not done much of anything yet.') for t in out]
-    return out + [f'Their name has **{len(name)} characters** and starts with **{name[0]}**.']
+    return [t or (spare.pop() if spare else 'Has not done much of anything yet.') for t in out]
 
 
 def playerdle(server):
@@ -94,7 +99,7 @@ def playerdle(server):
         return None
     answer = pick.choice(sorted(players))
     others = sorted((n for n in players if n != answer), key=lambda n: -players[n]['minecraft:custom']['minecraft:play_time'])[:24]
-    return {'answer': answer, 'clues': clues(answer, players[answer]), 'players': sorted([answer, *others], key=str.lower)}
+    return {'answer': answer, 'clues': clues(players[answer]), 'players': sorted([answer, *others], key=str.lower)}
 
 
 def make(server, folder, zone):
