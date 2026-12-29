@@ -55,6 +55,7 @@ server_properties:
 # ---- Discord bot: run "just discord" to connect it; the webhook is a secret and does not go here ----
 bot_dir: "{{ base_dir }}/bot"
 bot_uid: "10001"
+bot_posts: [joins, deaths]    # game events to post; can also have achievements
 bot_timezone: Australia/Sydney          # change with: just timezone AEDT
 bot_recap_time: "21:00"    # daily summary, in that time zone
 container_dir: /home/Minecraft/containers

@@ -13,6 +13,7 @@ ALERTS = env('DISCORD_ALERT_WEBHOOK', '').strip() or MAIN
 LOG, STATUS, STATE = env('BOT_LOG', '/logs/latest.log'), env('BOT_STATUS', '/status/status.json'), env('BOT_STATE', '/state/state.json')
 ZONE = zoneinfo.ZoneInfo(env('BOT_TIMEZONE', 'UTC'))
 RECAP = env('BOT_RECAP_TIME', '21:00')
+POSTS = set(env('BOT_POSTS', 'joins,deaths').replace(' ', '').split(','))   # which game events to post
 SPEED = float(env('BOT_TEST_SPEED', '1'))   # tests run the clock faster
 TICK, LEAVE_HOLD, MINUTE = 5 / SPEED, 120 / SPEED, 60 / SPEED
 RED, YELLOW, GREEN = 0xe78284, 0xe5c890, 0xa6d189
@@ -43,6 +44,11 @@ def post(text, colour=None):
         outbox.put_nowait((text, colour))
     except queue.Full:
         say('Too many unsent messages; dropped one')
+
+
+def post_event(kind, text):
+    if kind in POSTS:
+        post(text)
 
 
 def send(url, text, colour):
@@ -148,9 +154,9 @@ def event(line):
             state['since'].setdefault(name, now)
             if name not in state['players']:
                 state['players'].append(name)
-                post(f'🎉 **{safe(name)}** joined for the first time. Welcome! ({count()})')
+                post_event('joins', f'🎉 **{safe(name)}** joined for the first time. Welcome! ({count()})')
             elif not leaving.pop(name, None):
-                post(f'👋 **{safe(name)}** joined ({count()})')
+                post_event('joins', f'👋 **{safe(name)}** joined ({count()})')
         elif name in state['online']:
             played(name, now)
             del state['online'][name]
@@ -159,11 +165,11 @@ def event(line):
     elif m := AWARD.match(text):
         icon = {'made': '🏆', 'reached': '🎯', 'completed': '🌟'}[m[2].split()[0]]
         today()['awards'][m[1]] = today()['awards'].get(m[1], 0) + 1
-        post(f'{icon} **{safe(m[1])}** {m[2].replace("made the advancement", "earned")} **{safe(title(m[3]))}**')
+        post_event('achievements', f'{icon} **{safe(m[1])}** {m[2].replace("made the advancement", "earned")} **{safe(title(m[3]))}**')
     elif (m := DEATH.match(text)) and m[1] in state['players']:
         n = state['deaths'][m[1]] = max(state['deaths'].get(m[1], 0), state['seen'].get('deaths', {}).get(m[1], 0)) + 1
         today()['deaths'].append(f'{m[1]} {m[2]}'[:200])
-        post(f'💀 **{safe(m[1])}** {safe(m[2])} (death #{n})')
+        post_event('deaths', f'💀 **{safe(m[1])}** {safe(m[2])} (death #{n})')
 
 
 def title(text):
@@ -177,7 +183,7 @@ def goodbyes():
     for name, when in list(leaving.items()):
         if time.time() - when >= LEAVE_HOLD:
             del leaving[name]
-            post(f'🚪 **{safe(name)}** left ({count()})')
+            post_event('joins', f'🚪 **{safe(name)}** left ({count()})')
 
 
 def learn(size):

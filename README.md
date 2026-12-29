@@ -57,7 +57,8 @@ A server you stop with `systemctl stop` stays stopped.
 
 ## Discord bot
 
-Posts joins, deaths, advancements, a daily recap, and alerts (server down, crashes, failed backups, lag, full disk).
+Posts joins, deaths, a daily recap, and alerts (server down, crashes, failed backups, lag, full disk). `bot_posts` in
+`vars/main.yml` chooses which game events are posted.
 It runs in a Podman container and can only read the server's log and a status file; it cannot control the server.
 
     just bot-install            # also part of just install
