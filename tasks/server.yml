@@ -1,0 +1,221 @@
+---
+# Used by site.yml and upgrade.yml
+- name: Require EULA acceptance
+  ansible.builtin.assert:
+    that: accept_eula | bool
+    fail_msg: "Read https://aka.ms/MinecraftEULA, then run again with -e accept_eula=true"
+  tags: [system, files, service]
+
+# ---- Java and user ----
+- name: Note the current default Java
+  ansible.builtin.command: readlink /etc/alternatives/java
+  register: previous_java
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: system
+
+- name: Install Java 25
+  ansible.builtin.apt:
+    name: "{{ java_package }}"
+    update_cache: true
+    cache_valid_time: 3600
+  tags: system
+
+- name: Check the default Java again
+  ansible.builtin.command: readlink /etc/alternatives/java
+  register: current_java
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: system
+
+# The old server's run.sh calls plain "java" and expects Java 21.
+- name: Keep the previous default Java for the old server
+  ansible.builtin.command: "update-alternatives --set java {{ previous_java.stdout }}"
+  when:
+    - previous_java.rc == 0
+    - previous_java.stdout != current_java.stdout
+  changed_when: true
+  tags: system
+
+- name: Create the service group
+  ansible.builtin.group:
+    name: "{{ mc_group }}"
+    system: true
+  tags: system
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    system: true
+    home: "{{ server_dir }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+  tags: system
+
+# ---- Server files ----
+- name: Create the server folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0750"
+  loop:
+    - "{{ server_dir }}"
+    - "{{ server_dir }}/mods"
+    - "{{ server_dir }}/mods-removed"
+  tags: files
+
+- name: Download the NeoForge installer
+  ansible.builtin.get_url:
+    url: "https://maven.neoforged.net/releases/net/neoforged/neoforge/{{ neoforge_version }}/neoforge-{{ neoforge_version }}-installer.jar"
+    dest: "{{ server_dir }}/neoforge-{{ neoforge_version }}-installer.jar"
+    checksum: "sha256:{{ neoforge_installer_sha256 }}"
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  tags: files
+
+- name: Install NeoForge
+  ansible.builtin.command:
+    cmd: "runuser -u {{ mc_user }} -- {{ java_bin }} -jar neoforge-{{ neoforge_version }}-installer.jar --install-server ."
+    chdir: "{{ server_dir }}"
+    creates: "{{ server_dir }}/{{ neoforge_args }}"
+  notify: Restart Minecraft
+  tags: [files, neoforge]
+
+- name: Download the server mods
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ server_dir }}/mods/{{ item.file }}"
+    checksum: "sha512:{{ item.sha512 }}"
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  loop: "{{ server_mods }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.version }}"
+  register: mod_download
+  until: mod_download is succeeded
+  retries: 3
+  delay: 5
+  notify: Restart Minecraft
+  tags: files
+
+- name: Find mods that are not on the list
+  ansible.builtin.find:
+    paths: "{{ server_dir }}/mods"
+    patterns: "*.jar"
+  register: present_mods
+  tags: files
+
+- name: Move unlisted mods to mods-removed
+  ansible.builtin.command:
+    argv: [mv, "{{ item }}", "{{ server_dir }}/mods-removed/"]
+  loop: "{{ present_mods.files | map(attribute='path') | reject('in', wanted) | list }}"
+  vars:
+    wanted: "{{ server_mods | map(attribute='file') | map('regex_replace', '^', server_dir ~ '/mods/') | list }}"
+  changed_when: true
+  notify: Restart Minecraft
+  tags: files
+
+- name: Write eula.txt
+  ansible.builtin.copy:
+    content: "eula=true\n"
+    dest: "{{ server_dir }}/eula.txt"
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  tags: files
+
+- name: Set the Java memory options
+  ansible.builtin.copy:
+    content: |
+      -Xms{{ java_xms }}
+      -Xmx{{ java_xmx }}
+    dest: "{{ server_dir }}/user_jvm_args.txt"
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  notify: Restart Minecraft
+  tags: files
+
+# Line by line, because Minecraft rewrites this file and adds its own keys.
+- name: Set server.properties
+  ansible.builtin.lineinfile:
+    path: "{{ server_dir }}/server.properties"
+    regexp: "^{{ item.key | regex_escape }}="
+    line: "{{ item.key }}={{ item.value }}"
+    create: true
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  loop: "{{ server_properties | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart Minecraft
+  tags: files
+
+- name: Copy the whitelist and ops from the old server (first run only)
+  ansible.builtin.copy:
+    src: "{{ old_server_dir }}/{{ item }}"
+    dest: "{{ server_dir }}/{{ item }}"
+    remote_src: true
+    force: false
+    owner: "{{ mc_user }}"
+    group: "{{ mc_group }}"
+    mode: "0640"
+  loop: [whitelist.json, ops.json]
+  tags: files
+
+# ---- Backups and service ----
+- name: Create the backup folder
+  ansible.builtin.file:
+    path: "{{ backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  tags: service
+
+- name: Install the backup script
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: "{{ sbin_dir }}/{{ service_name }}-backup"
+    owner: root
+    group: root
+    mode: "0755"
+  tags: service
+
+- name: Install the systemd units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ systemd_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: minecraft.service.j2, dest: "{{ service_name }}.service" }
+    - { src: backup.service.j2, dest: "{{ service_name }}-backup.service" }
+    - { src: backup.timer.j2, dest: "{{ service_name }}-backup.timer" }
+  notify: Restart Minecraft
+  tags: service
+
+# Restarts now if anything changed, so a new server is not started twice.
+- name: Apply pending restarts
+  ansible.builtin.meta: flush_handlers
+  tags: service
+
+- name: Start the server and the backup timer
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - "{{ service_name }}.service"
+    - "{{ service_name }}-backup.timer"
+  tags: service

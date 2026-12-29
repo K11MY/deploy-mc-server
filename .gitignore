@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*.retry
+# local undo copies made by tools/apply-updates (git keeps the history)
+vars/previous/

@@ -1,0 +1,21 @@
+---
+# Succeeds once the server started by the current service run reports "Done (".
+- name: Wait for the server to finish starting
+  ansible.builtin.shell: |
+    for i in $(seq {{ start_timeout }}); do
+      id=$(systemctl show -p InvocationID --value {{ service_name }}.service)
+      if journalctl -q --no-pager -o cat _SYSTEMD_INVOCATION_ID="$id" | grep -q 'Done ('; then exit 0; fi
+      case "$(systemctl show -p ActiveState --value {{ service_name }}.service)" in
+        active) ;;
+        *) echo "The service stopped while starting"; exit 1 ;;
+      esac
+      sleep 1
+    done
+    echo "Not ready after {{ start_timeout }} seconds"; exit 1
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Check that it is still running a little later
+  ansible.builtin.shell: "sleep {{ settle_seconds }}; systemctl is-active --quiet {{ service_name }}.service"
+  changed_when: false

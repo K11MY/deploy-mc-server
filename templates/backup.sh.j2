@@ -1,0 +1,32 @@
+#!/bin/bash
+# Managed by Ansible. Stops the server, archives it, then starts it again.
+set -euo pipefail
+umask 077
+service={{ service_name }}.service
+dest={{ backup_dir }}
+name="$dest/minecraft-$(date +%Y%m%d-%H%M%S).tar.gz"
+
+cd {{ server_dir }}
+[ -d world ] || { echo "No world yet, nothing to back up"; exit 0; }
+
+restart=no
+finish() {
+  rm -f "$name.partial"
+  if [ "$restart" = yes ]; then systemctl start "$service"; fi
+}
+trap finish EXIT
+
+if systemctl is-active --quiet "$service"; then
+  restart=yes
+  systemctl stop "$service"
+fi
+
+items=()
+for i in world config server.properties whitelist.json ops.json banned-players.json banned-ips.json; do
+  if [ -e "$i" ]; then items+=("$i"); fi
+done
+tar -cf - "${items[@]}" | gzip -1 > "$name.partial"
+mv "$name.partial" "$name"
+
+# Remove the oldest archives, only after a new one succeeded.
+find "$dest" -maxdepth 1 -name 'minecraft-*.tar.gz' | sort -r | tail -n +{{ backup_keep + 1 }} | xargs -r rm -f --

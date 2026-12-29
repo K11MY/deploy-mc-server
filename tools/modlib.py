@@ -1,0 +1,103 @@
+"""Shared code for check-updates and apply-updates."""
+import io, json, os, re, shutil, time, urllib.parse, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAIN, MODS = (os.path.join(ROOT, 'vars', f) for f in ('main.yml', 'mods.yml'))
+PREVIOUS = os.path.join(ROOT, 'vars', 'previous')
+MAVEN = 'https://maven.neoforged.net'
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'minecraft-mod-updater/1.0'})
+    for attempt in range(3):
+        try:
+            return urllib.request.urlopen(req, timeout=30).read()
+        except OSError as e:
+            if attempt == 2 or getattr(e, 'code', 500) in (400, 403, 404):
+                raise
+            time.sleep(2)
+
+
+def fetch_json(url):
+    return json.loads(fetch(url))
+
+
+def load():
+    with open(MAIN) as a, open(MODS) as b:
+        return yaml.safe_load(a), yaml.safe_load(b)['mods']
+
+
+def newest(mod, mc):
+    """Return (pinned version, newest version or None). Beta is offered only if a beta is pinned."""
+    q = urllib.parse.urlencode({'loaders': '["neoforge"]', 'game_versions': json.dumps([mc]),
+                                'include_changelog': 'false'})
+    versions = fetch_json(f'https://api.modrinth.com/v2/project/{mod["name"]}/version?{q}')
+    pinned = next((v for v in versions if any(f['hashes']['sha512'] == mod['sha512'] for f in v['files'])), None)
+    if not pinned:
+        raise RuntimeError('the pinned file is no longer listed on Modrinth for this Minecraft version')
+    allowed = {'release': ['release']}.get(pinned['version_type'], ['release', 'beta'])
+    later = [v for v in versions if v['version_type'] in allowed and v['date_published'] > pinned['date_published']]
+    return pinned, max(later, key=lambda v: v['date_published'], default=None)
+
+
+def newest_neoforge(main):
+    def key(v):
+        return [int(x) for x in re.findall(r'\d+', v)]
+    prefix = main['minecraft_version'] + '.'
+    all_v = fetch_json(MAVEN + '/api/maven/versions/releases/net/neoforged/neoforge')['versions']
+    found = [v for v in all_v if re.fullmatch(re.escape(prefix) + r'\d+(-beta)?', v)]
+    best = max(found, key=key, default=main['neoforge_version'])
+    return best if key(best) > key(main['neoforge_version']) else None
+
+
+def find_all(main, mods):
+    """Return a list of (mod, pinned, newest, error)."""
+    def one(m):
+        try:
+            return (m, *newest(m, main['minecraft_version']), None)
+        except Exception as e:
+            return (m, None, None, e)
+    with ThreadPoolExecutor(6) as pool:
+        return list(pool.map(one, mods))
+
+
+def same_content(a, b):
+    """True if two jars differ only in their build manifest."""
+    za, zb = (zipfile.ZipFile(io.BytesIO(x)) for x in (a, b))
+    da, db = ({n: z.read(n) for n in z.namelist() if not n.endswith('/')} for z in (za, zb))
+    return da.keys() == db.keys() and all(da[n] == db[n] for n in da if n != 'META-INF/MANIFEST.MF')
+
+
+def curseforge_file(project, filename, jar):
+    """Find the CurseForge file ID holding the same mod file."""
+    def norm(s):
+        return re.sub(r'[^a-z0-9.]', '', s.lower())
+    base = f'https://www.curseforge.com/api/v1/mods/{project}/files'
+    for page in range(3):
+        files = fetch_json(f'{base}?pageIndex={page}&pageSize=50')['data']
+        for f in files:
+            if norm(f['fileName']) == norm(filename) or f['fileLength'] == len(jar):
+                other = fetch(f'{base}/{f["id"]}/download')
+                if other == jar or same_content(other, jar):
+                    return f['id']
+        if len(files) < 50:
+            break
+    return None
+
+
+def save_previous():
+    dest = os.path.join(PREVIOUS, time.strftime('%Y%m%d-%H%M%S'))
+    os.makedirs(dest)
+    for f in (MAIN, MODS):
+        shutil.copy2(f, dest)
+    return dest
+
+
+def write(path, text):
+    yaml.safe_load(text)  # never save a broken file
+    with open(path + '.new', 'w') as f:
+        f.write(text)
+    shutil.copymode(path, path + '.new')
+    os.replace(path + '.new', path)

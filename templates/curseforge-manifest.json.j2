@@ -1,0 +1,17 @@
+{% set ns = namespace(files=[]) %}
+{% for m in client_mods %}
+{% set ns.files = ns.files + [{'projectID': m.curseforge_project, 'fileID': m.curseforge_file, 'required': true}] %}
+{% endfor %}
+{{ {
+  'minecraft': {
+    'version': minecraft_version,
+    'modLoaders': [{'id': 'neoforge-' ~ neoforge_version, 'primary': true}]
+  },
+  'manifestType': 'minecraftModpack',
+  'manifestVersion': 1,
+  'name': 'NeoForge ' ~ minecraft_version ~ ' client pack',
+  'version': '1',
+  'author': '',
+  'files': ns.files,
+  'overrides': 'overrides'
+} | to_nice_json }}

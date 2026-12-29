@@ -1,0 +1,22 @@
+---
+- name: NeoForge Minecraft server
+  hosts: minecraft
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+    - vars/mods.yml
+
+  tasks:
+    - name: Set up the server
+      ansible.builtin.import_tasks: tasks/server.yml
+
+    - name: Build the player packs
+      ansible.builtin.import_tasks: tasks/client-pack.yml
+
+  handlers:
+    - name: Restart Minecraft
+      ansible.builtin.systemd_service:
+        name: "{{ service_name }}.service"
+        state: restarted
+        daemon_reload: true

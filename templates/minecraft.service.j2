@@ -1,0 +1,24 @@
+[Unit]
+Description=Minecraft {{ minecraft_version }} (NeoForge {{ neoforge_version }})
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ server_dir }}
+
+[Service]
+User={{ mc_user }}
+Group={{ mc_group }}
+WorkingDirectory={{ server_dir }}
+ExecStart={{ java_bin }} @user_jvm_args.txt @{{ neoforge_args }} nogui
+# Minecraft saves the world when it receives SIGTERM.
+KillSignal=SIGTERM
+TimeoutStopSec=180
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths={{ server_dir }}
+
+[Install]
+WantedBy=multi-user.target

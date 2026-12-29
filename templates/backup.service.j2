@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up Minecraft {{ minecraft_version }}
+RequiresMountsFor={{ base_dir }}
+
+[Service]
+Type=oneshot
+ExecStart={{ sbin_dir }}/{{ service_name }}-backup

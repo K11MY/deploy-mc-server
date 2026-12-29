@@ -1,0 +1,268 @@
+---
+# Pinned mod list for Minecraft 26.4.1 / NeoForge, from Modrinth.
+# side: both = server and players, server = server only, client = players only
+# curseforge_*: IDs of the same file on CurseForge, for the CurseForge pack.
+# When updating a player mod, update these IDs too.
+mods:
+
+  # Biomes
+  - name: biomes-o-plenty
+    side: both
+    version: "26.3.0.0.34"
+    file: "BiomesOPlenty-neoforge-26.4.1-26.3.0.0.34.jar"
+    url: "https://cdn.modrinth.com/data/HXF82T3G/versions/Bofr8s8H/BiomesOPlenty-neoforge-26.4.1-26.3.0.0.34.jar"
+    size: 22966760
+    sha1: 0b0a9372b9ff7b1675ec878ceb8c544234cf78be
+    sha512: 7c890d5415821efb6df2b280e96224cff4ddea901265c462f5a8227e102be2f3e4057e54ff8d8957167f9dcc4601ed291f7040a62393b41506af4787a98a52d1
+    curseforge_project: 220318
+    curseforge_file: 10662443
+  - name: terrablender
+    side: both
+    version: "26.3.0.0.11"
+    file: "TerraBlender-neoforge-26.4.1-26.3.0.0.11.jar"
+    url: "https://cdn.modrinth.com/data/kkmrDlKT/versions/VuGzhysb/TerraBlender-neoforge-26.4.1-26.3.0.0.11.jar"
+    size: 141028
+    sha1: daaf0fa4db814a0fb86c17357e30215b3b22d09b
+    sha512: ff409a5667ff992d598b27761dc48b68e351cb8d34b144bfaf1c82da7c1a6a5c2ce4a160387f3b846757f7aa68f36ef3693cdddc498127deabe6add4d45bb11d
+    curseforge_project: 940057
+    curseforge_file: 10432947
+  - name: glitchcore
+    side: both
+    version: "26.3.0.0.7"
+    file: "GlitchCore-neoforge-26.4.1-26.3.0.0.7.jar"
+    url: "https://cdn.modrinth.com/data/s3dmwKy5/versions/ImBkxukA/GlitchCore-neoforge-26.4.1-26.3.0.0.7.jar"
+    size: 100430
+    sha1: b907b7f7af80112b4a3d71b139c02d425d27397e
+    sha512: 006b7baf2969423a82b31584b3cdc45ea77fad447858271e732351a8be79be8b732b9ad360707d86966b7c0a0c3c848e3159e7caa5b70eed085b3ee7b3a567c7
+    curseforge_project: 955399
+    curseforge_file: 10433174
+
+  # Backpacks
+  - name: travelersbackpack
+    side: both
+    version: "26.4.1-11.5.2"
+    file: "travelersbackpack-neoforge-26.4.1-11.5.2.jar"
+    url: "https://cdn.modrinth.com/data/rlloIFEV/versions/pNAAvz8O/travelersbackpack-neoforge-26.4.1-11.5.2.jar"
+    size: 1543347
+    sha1: 3d2b31186915b352df2a806b4c05a7bae5f2b134
+    sha512: 6d42089579290dba5507f382917d1267ed4e1c1c9f5472d140fd9210c789e87c8d81d3b347ee2cd6f4dd994cbddbf68607429c366867bc65bb2ca839a07eeced
+    curseforge_project: 321117
+    curseforge_file: 10395303
+
+  # Minimap and world map
+  - name: xaeros-minimap
+    side: both
+    version: "neoforge-26.4.1-26.6.7"
+    file: "xaerominimap-neoforge-26.4.1-26.6.7.jar"
+    url: "https://cdn.modrinth.com/data/1bokaNcj/versions/JGYu2r9B/xaerominimap-neoforge-26.4.1-26.6.7.jar"
+    size: 2183687
+    sha1: 604b742e55a22585d4907a0aa4fff71e82b02b27
+    sha512: c36697685f5c0bfd0c9c29761c45870a4b8a20c95158d70bacdddb489692d0ba9c009efd25c25d44a1bdc068b86239334cadf7d9b2944c8226e4596636b25c16
+    curseforge_project: 263420
+    curseforge_file: 10674657
+  - name: xaeros-world-map
+    side: both
+    version: "neoforge-26.4.1-1.47.9"
+    file: "xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
+    url: "https://cdn.modrinth.com/data/NcUtCpym/versions/p8SlSDN6/xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
+    size: 1458569
+    sha1: 1fd1638c77d850b7bfd3ac8a5f8c2e0e567e36e6
+    sha512: b5401e4c0d1e114f22be53df1ace80ee30a354dd020f05635a7267e8e02d04048c9350297e822e38d5c2d9b6c55c4d9ddaff4b786f36696febf248b5cbd9f446
+    curseforge_project: 317780
+    curseforge_file: 10674651
+
+  # Voice chat (needs UDP 24454)
+  - name: simple-voice-chat
+    side: both
+    version: "neoforge-2.6.28+26.4.1"
+    file: "voicechat-neoforge-2.6.28+26.4.1.jar"
+    url: "https://cdn.modrinth.com/data/9eGKb6K1/versions/hE04JCgJ/voicechat-neoforge-2.6.28%2B26.4.1.jar"
+    size: 4938789
+    sha1: f6fa4a0b991d1970b303a3724a526b5abc34a520
+    sha512: 83a2bfc924048b01ac1eafcbf44f046b8e984053d0d1948f46f66d6703f9e6557696d52f9b491b3292db44a63ee7d24025ff4324dfbd3fa3ff50d71028d042ff
+    curseforge_project: 416089
+    curseforge_file: 10477275
+
+  # Building and decoration
+  - name: builders-delight
+    side: both
+    version: "1.6.0"
+    file: "BuildersDelight-26.4.1-v.1.6.0.jar"
+    url: "https://cdn.modrinth.com/data/CAASGC7r/versions/sEJYnPge/BuildersDelight-26.4.1-v.1.6.0.jar"
+    size: 5478649
+    sha1: 86b6de44df921ac77a6cd3500bbe5392e26e10d9
+    sha512: 33d44e30af1506dd143d62a2cb36e4f5757fb41354096e95f5512a12526e20f454f7eaa2a18a60fd7ae74f0257595c2621cd882749f765b2bfe9604e3f4d494f
+    curseforge_project: 563734
+    curseforge_file: 10691171
+  - name: additional-lanterns
+    side: both
+    version: "1.2.0-neoforge-mc26.4"
+    file: "additionallanterns-1.2.0-neoforge-mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/jXNvTKds/versions/NoneWKhF/additionallanterns-1.2.0-neoforge-mc26.4.jar"
+    size: 3720937
+    sha1: 1174ad7e8a539f69a2e7abfc0bf98dc86168dd35
+    sha512: 1fb245441dbcd2278f7d6f0606f3b15c6cbfb61e4dac7d7eede6883b4673c55698da83b7f714b25b17a5120fd79d631ffa2c64cf31ea848698dba1fefdb9f327
+    curseforge_project: 501590
+    curseforge_file: 10473776
+  - name: supermartijn642s-core-lib
+    side: both
+    version: "1.1.30-neoforge-mc26.4"
+    file: "supermartijn642corelib-1.1.30-neoforge-mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/rOUBggPv/versions/o18hHA2L/supermartijn642corelib-1.1.30-neoforge-mc26.4.jar"
+    size: 633645
+    sha1: 0f3030ca389a2582a46dddedb27e27a09f08cb14
+    sha512: 9e1a13545560dd5c58abe6230b4f2f8a6b7fda98e4dd9d39393dd1e78585cf41deb320f69b83b83e5f7558abcf834d69a93a6059c2d2253afe75373b32297159
+    curseforge_project: 454372
+    curseforge_file: 10612339
+
+  # Gameplay and information
+  - name: corpse
+    side: both
+    version: "neoforge-1.1.23+26.4.1"
+    file: "corpse-neoforge-1.1.23+26.4.1.jar"
+    url: "https://cdn.modrinth.com/data/WrpuIfhw/versions/6yXu3kNB/corpse-neoforge-1.1.23%2B26.4.1.jar"
+    size: 251803
+    sha1: 29f2cbea9475175ae537b716a746522b193c8628
+    sha512: 8d30335165d5d2886950fa4279535bdd95e2512439d1d26ac4cea37bff0b5cda12acccf1a0b0950915db822904a6d2fbe1989c6a989f3d34e357748f7d21f1e0
+    curseforge_project: 316582
+    curseforge_file: 10404317
+  - name: jade
+    side: both
+    version: "26.4.3+neoforge"
+    file: "Jade-mc26.4-NeoForge-26.4.3.jar"
+    url: "https://cdn.modrinth.com/data/nvQzSEkH/versions/TGzBmrcQ/Jade-mc26.4-NeoForge-26.4.3.jar"
+    size: 1108648
+    sha1: 42bdbf111894301afbfefbeb353dabfdc0f1aec8
+    sha512: e2d29e7ec178d6174aa3fb0447d25ecd5134995a8a3413291155361d2124fc6152e681af030e6470a68146006dd0dfbef4664d5594245fbee9a926902758a51f
+    curseforge_project: 324717
+    curseforge_file: 10398159
+  - name: jei
+    side: both
+    version: "32.5.0.18"
+    file: "jei-26.4.1-neoforge-32.5.0.18.jar"
+    url: "https://cdn.modrinth.com/data/u6dRKJwZ/versions/dxwMsmOi/jei-26.4.1-neoforge-32.5.0.18.jar"
+    size: 7149622
+    sha1: 792bbc6ff4c4de3c5ae837905e0f61e73f2515c9
+    sha512: 666b56c414d6dfa06b593bc3141be277be05de0260a4d8d3d35fbb82e301093348edd2a556b77990b34674acd8d84822b7fec1ea672f200a33db4de0a515e2b6
+    curseforge_project: 238222
+    curseforge_file: 10467788
+  - name: mezzconfig
+    side: both
+    version: "0.7.6"
+    file: "mezz_config-26.4.1-neoforge-0.7.6-standalone.jar"
+    url: "https://cdn.modrinth.com/data/7tEfOcA7/versions/kfdIZlNI/mezz_config-26.4.1-neoforge-0.7.6-standalone.jar"
+    size: 347853
+    sha1: e20a15cdd4affcf6c9fe66c89075173904acac2c
+    sha512: 7b9ee1e4f470fdb7fd5183855fa875d20a4db0d8eca440df499f70af64610127a21fc68258137b09df69134eb421abb9cc52f01aef718f838f1ea0ce39494d4d
+    curseforge_project: 1689768
+    curseforge_file: 10459390
+
+  # Performance, useful on both sides
+  - name: lithium
+    side: both
+    version: "mc26.4-0.27.1-neoforge"
+    file: "lithium-neoforge-0.27.1+mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/gvQqBUqZ/versions/pdf2OfgE/lithium-neoforge-0.27.1%2Bmc26.4.jar"
+    size: 911831
+    sha1: c84351e3ec1e1087d2134e4dc695345413ce96c1
+    sha512: 32e9cafd9291c3fbb19947670ffd271a86dfc3012cc1132145d25d346f5a3b1a7b63a93678d5b3ae8e40588303e4cb5447d80323ff4f0934ee917c0b10f14a68
+    curseforge_project: 360438
+    curseforge_file: 10387708
+  - name: ferrite-core
+    side: both
+    version: "9.0.0-neoforge"
+    file: "ferritecore-9.0.0-neoforge.jar"
+    url: "https://cdn.modrinth.com/data/uXXizFIs/versions/LtVvw4uS/ferritecore-9.0.0-neoforge.jar"
+    size: 71947
+    sha1: b8bfb14ba6ce7068aae08c3a132ca40bda6bd143
+    sha512: e96a99ac5539f56a1f4cd109d62b668ebd5283f0068491ede956f52e67023beba7abe2e40021499352ffc41ead950bebcabce7792352249a1b45c5dccb3cf99c
+    curseforge_project: 429235
+    curseforge_file: 7806039
+
+  # Server only
+  - name: rightclickharvest
+    side: server
+    version: "4.7.2+26.4.x"
+    file: "rightclickharvest-neoforge-4.7.2-26.4.x.jar"
+    url: "https://cdn.modrinth.com/data/Cnejf5xM/versions/oKHCTjFl/rightclickharvest-neoforge-4.7.2-26.4.x.jar"
+    size: 279692
+    sha1: e84aeb4ef3aeb463f1fb16441e9c4000ec924172
+    sha512: 1e1d22fda6db507212160ab7556bfe84fc7788d802dce85a8d0ca101db0c48372b145f6b7701d10556b11e528dac20eca11fb6984b2c34abefce90d044e92cd0
+  - name: jamlib
+    side: server
+    version: "2.3.3+26.4.x"
+    file: "jamlib-neoforge-2.3.3-26.4.x.jar"
+    url: "https://cdn.modrinth.com/data/IYY9Siz8/versions/WiwqoHnN/jamlib-neoforge-2.3.3-26.4.x.jar"
+    size: 270324
+    sha1: 10f59aa0d55cad6fd6198c2b664d2788935f7b4c
+    sha512: e8704c8f89927539059696d1cd5f7115680bf5e32c058a1349d8e8f353b151e39ce4dc55cd1ec14180957a4075162f4495223f25a44cb63cedc35aa51d68c525
+  - name: tree-harvester
+    side: server
+    version: "26.4.1-11.2-fabric+forge+neo"
+    file: "treeharvester-26.4.1-11.2.jar"
+    url: "https://cdn.modrinth.com/data/abooMhox/versions/yZyx8spF/treeharvester-26.4.1-11.2.jar"
+    size: 169658
+    sha1: 82d4a4f09b4c0756d021efffd7d81e8d8be217eb
+    sha512: 057fc665e86c1e13301806dabfe5f4530ffbec1a047c8bf3daecc1ff82dd53d270f1ac971451646853cb7372c7690a31b843f52a709737e82cf16d2b2ed41eda
+  - name: collective
+    side: server
+    version: "26.4.1-9.8-fabric+forge+neo"
+    file: "collective-26.4.1-9.8.jar"
+    url: "https://cdn.modrinth.com/data/e0M1UDsY/versions/UpLICQcr/collective-26.4.1-9.8.jar"
+    size: 1843309
+    sha1: 5a4bdcbed6e142067bb3ec9fce751ee46c44f4f5
+    sha512: 673f8c3cf9bd059f2173a8408cb255a04d8e3c82a80c3764105dddc5ab0383a1fa1c203d461759dd5ec53e4f95dc4f141e4e9ed6eace78e031569160bd277629
+  - name: sleep
+    side: server
+    version: "v4.5.2+mod"
+    file: "sleep-v4.5.2.jar"
+    url: "https://cdn.modrinth.com/data/WTzuSu8P/versions/vYxwu1CD/sleep-v4.5.2.jar"
+    size: 59855
+    sha1: 033625a7faf93a80c5f646ec14fa637666b34959
+    sha512: 675ed787c4f839fe42f10b1a4b34aec80e92ea6e80b16bf73e45c1204453f019a54583273e078a18c1f4d1c51436c8985283ee159f6982085b0fe154c48e23dc
+  - name: clumps
+    side: server
+    version: "26.4.1.1"
+    file: "Clumps-neoforge-26.4.1-26.4.1.1.jar"
+    url: "https://cdn.modrinth.com/data/Wnxd13zP/versions/8HhhX35Q/Clumps-neoforge-26.4.1-26.4.1.1.jar"
+    size: 20147
+    sha1: c72ad9a74c6ecb7a8cc6432f81f9bc714e75800e
+    sha512: 40f027d30f84e71563c252fc69927838f0f488b9d8aa1e2a96a694b73a890ee0aa8c06d5a27107c8eb8f89a5835e12331d7b436f0420f22e8dbb9df96d345a19
+  - name: spark
+    side: server
+    version: "1.10.203-neoforge"
+    file: "spark-1.10.203-neoforge.jar"
+    url: "https://cdn.modrinth.com/data/l6YH9Als/versions/1bRKZYj3/spark-1.10.203-neoforge.jar"
+    size: 4996532
+    sha1: ddf3f6d6a7c607c905980fffdb5d8d395dbcd280
+    sha512: cede2b4c63b1e9c67926709642a155ecb3637782ab2b12fdcf8f60c049986af8f8d6d30ad0726d307e19e108691fb804078c9afee8a47bafa532757efb818622
+  - name: chunky
+    side: server
+    version: "1.5.123"
+    file: "Chunky-NeoForge-1.5.123.jar"
+    url: "https://cdn.modrinth.com/data/fALzjamp/versions/3RAgpnFf/Chunky-NeoForge-1.5.123.jar"
+    size: 458292
+    sha1: 803a48971f4c2b09b1b1bfcaa53f7ce6a3506a97
+    sha512: 112a8fdc517f171fdbaa878360306081dea0241d0c04e91f18f4bd96460acc1c6ddd055ed1dbfa3016fb53ed93f999dd3b6e7eef6d4635a7d9790a14eac3d519
+
+  # Client only
+  - name: 3dskinlayers
+    side: client
+    version: "1.12.0"
+    file: "skinlayers3d-neoforge-1.12.0-mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/zV5r3pPn/versions/aQtS8bqE/skinlayers3d-neoforge-1.12.0-mc26.4.jar"
+    size: 1887383
+    sha1: 156636988deb7b1890af783370b3990bf7bad2db
+    sha512: 21264a99bfc0f881fa4862229b130ad79a5a20e3a68cbb3e7593d8ae02b24cdbb8c30a967d91c16a9ae6dc87da918b6b557cfed1defa0d2ffdba23da3e1c137f
+    curseforge_project: 521480
+    curseforge_file: 10172969
+  - name: entityculling
+    side: client
+    version: "1.12.3"
+    file: "entityculling-neoforge-1.12.3-mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/NNAgCjsB/versions/fmToN1Hw/entityculling-neoforge-1.12.3-mc26.4.jar"
+    size: 1515639
+    sha1: 4d2c6910daf730a7ca7b532e32deaedccc2ca5c2
+    sha512: 9a025d5600678ea81d544625d3d87b8c04170d49b6b5a5a396026cd6e08792793ea2fe42583d44165583fa9ecb1ccba70ae627c35d8ba1eb1aa2dcd4b8ea8532
+    curseforge_project: 448233
+    curseforge_file: 10144431

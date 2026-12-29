@@ -1,0 +1,52 @@
+---
+# ---- Versions ----
+minecraft_version: "26.4.1"
+neoforge_version: "26.4.1.7-beta"
+neoforge_installer_sha256: "48b18a9dc94dc87e201bd9b8f3db4207efe09640c05c321e8ce7d0b87014c2df"
+java_package: openjdk-25-jre-headless
+java_bin: /usr/lib/jvm/java-25-openjdk-amd64/bin/java
+
+# ---- Locations ----
+base_dir: /home/Minecraft/neoforge-26.4.1
+server_dir: "{{ base_dir }}/server"
+backup_dir: "{{ base_dir }}/backups"
+client_dir: "{{ base_dir }}/client-pack"
+# whitelist.json and ops.json are copied from here on the first run only
+old_server_dir: /home/Minecraft/neoforge-1.21.1
+
+# ---- Service ----
+mc_user: minecraft
+mc_group: minecraft
+service_name: minecraft-26-4-1
+# The machine has 11 GB of RAM; leave some for Java overhead and the OS.
+java_xms: 4G
+java_xmx: 8G
+
+# Set to true (or pass -e accept_eula=true) to accept https://aka.ms/MinecraftEULA
+accept_eula: false
+
+# ---- Backups: the server stops briefly while its files are copied ----
+backup_time: "10:00:00"   # server time zone (UTC)
+backup_keep: 7
+
+# ---- server.properties (other keys keep Minecraft's defaults) ----
+server_properties:
+  motd: "A Minecraft Server"
+  server-port: 25565
+  gamemode: survival
+  difficulty: easy
+  max-players: 20
+  view-distance: 8
+  simulation-distance: 10
+  spawn-protection: 16
+  white-list: "true"
+  online-mode: "true"
+  level-name: world
+  level-seed: ""
+
+# ---- Worked out from the settings above; no need to edit ----
+server_mods: "{{ mods | selectattr('side', 'in', ['both', 'server']) | list }}"
+client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"
+neoforge_args: "libraries/net/neoforged/neoforge/{{ neoforge_version }}/unix_args.txt"
+systemd_dir: /etc/systemd/system
+sbin_dir: /usr/local/sbin

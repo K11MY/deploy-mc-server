@@ -1,0 +1,45 @@
+---
+# Builds the packs for players
+- name: Create the client pack folder
+  ansible.builtin.file:
+    path: "{{ client_dir }}"
+    state: directory
+    mode: "0755"
+  tags: client-pack
+
+- name: Write the client pack index
+  ansible.builtin.template:
+    src: modrinth.index.json.j2
+    dest: "{{ client_dir }}/modrinth.index.json"
+    mode: "0644"
+  register: pack_index
+  tags: client-pack
+
+- name: Build the .mrpack file
+  ansible.builtin.command:
+    cmd: "python3 -m zipfile -c neoforge-{{ minecraft_version }}-client.mrpack modrinth.index.json"
+    chdir: "{{ client_dir }}"
+    creates: "{{ omit if pack_index is changed else client_dir ~ '/neoforge-' ~ minecraft_version ~ '-client.mrpack' }}"
+  tags: client-pack
+
+- name: Create the CurseForge pack folder
+  ansible.builtin.file:
+    path: "{{ client_dir }}/curseforge/overrides"
+    state: directory
+    mode: "0755"
+  tags: client-pack
+
+- name: Write the CurseForge manifest
+  ansible.builtin.template:
+    src: curseforge-manifest.json.j2
+    dest: "{{ client_dir }}/curseforge/manifest.json"
+    mode: "0644"
+  register: cf_manifest
+  tags: client-pack
+
+- name: Build the CurseForge .zip file
+  ansible.builtin.command:
+    cmd: "python3 -m zipfile -c ../neoforge-{{ minecraft_version }}-curseforge.zip manifest.json overrides"
+    chdir: "{{ client_dir }}/curseforge"
+    creates: "{{ omit if cf_manifest is changed else client_dir ~ '/neoforge-' ~ minecraft_version ~ '-curseforge.zip' }}"
+  tags: client-pack

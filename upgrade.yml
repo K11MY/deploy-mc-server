@@ -1,0 +1,128 @@
+---
+# Backs up, applies the versions pinned in vars/, and rolls back if the server does not start.
+- name: Upgrade the Minecraft server
+  hosts: minecraft
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+    - vars/mods.yml
+  vars:
+    start_timeout: 600
+    settle_seconds: 30
+    unit: "{{ service_name }}.service"
+    rollback_dir: "{{ base_dir }}/rollback"
+
+  tasks:
+    - name: Require EULA acceptance
+      ansible.builtin.assert:
+        that: accept_eula | bool
+        fail_msg: "Read https://aka.ms/MinecraftEULA, then run again with -e accept_eula=true"
+
+    - name: Look for an installed server with a world
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ systemd_dir }}/{{ unit }}"
+        - "{{ server_dir }}/world/level.dat"
+      register: installed
+
+    - name: Require an installed server
+      ansible.builtin.assert:
+        that: installed.results | map(attribute='stat.exists') | min
+        fail_msg: Install and start the server with site.yml first
+
+    - name: Back up before changing anything
+      block:
+        - name: Stop the backup timer and the server
+          ansible.builtin.command: "systemctl stop {{ service_name }}-backup.timer {{ unit }}"
+          changed_when: true
+
+        - name: Back up the world and settings
+          ansible.builtin.command: "{{ sbin_dir }}/{{ service_name }}-backup"
+          changed_when: true
+
+        - name: Find the new backup
+          ansible.builtin.shell: "ls -1 {{ backup_dir }}/minecraft-*.tar.gz | sort | tail -n 1"
+          register: archive
+          changed_when: false
+          failed_when: archive.stdout == ''
+
+        - name: Clear the rollback copy from the last upgrade
+          ansible.builtin.file:
+            path: "{{ rollback_dir }}"
+            state: absent
+
+        - name: Create the rollback folder
+          ansible.builtin.file:
+            path: "{{ rollback_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Keep the current mods, Java options and service file
+          ansible.builtin.command:
+            argv: [cp, -a, "{{ server_dir }}/mods", "{{ server_dir }}/user_jvm_args.txt", "{{ systemd_dir }}/{{ unit }}", "{{ rollback_dir }}/"]
+          changed_when: true
+      rescue:
+        - name: Start the unchanged server again
+          ansible.builtin.command: "systemctl start {{ unit }} {{ service_name }}-backup.timer"
+          changed_when: true
+
+        - name: Stop here
+          ansible.builtin.fail:
+            msg: The backup failed, so nothing was upgraded. The server was started again.
+
+    - name: Upgrade
+      block:
+        - name: Apply the pinned versions
+          ansible.builtin.import_tasks: tasks/server.yml
+
+        - name: Check the upgraded server
+          ansible.builtin.import_tasks: tasks/wait-ready.yml
+      rescue:
+        - name: Stop the failed server
+          ansible.builtin.command: "systemctl stop {{ unit }}"
+          changed_when: true
+
+        - name: Save the failed server's log
+          ansible.builtin.shell: "journalctl -q --no-pager -u {{ unit }} -n 500 > {{ rollback_dir }}/failed-upgrade.log"
+          changed_when: true
+          failed_when: false
+
+        # Nothing is deleted: the state after the failed upgrade is moved aside.
+        - name: Put back the old mods, world and settings
+          ansible.builtin.shell: |
+            set -euo pipefail
+            aside="{{ server_dir }}/failed-upgrade-$(date +%Y%m%d-%H%M%S)"
+            mkdir "$aside"
+            cd "{{ server_dir }}"
+            for i in $(tar -tzf "{{ archive.stdout }}" | cut -d/ -f1 | sort -u) mods user_jvm_args.txt; do
+              if [ -e "$i" ]; then mv "$i" "$aside/"; fi
+            done
+            tar -xpzf "{{ archive.stdout }}"
+            cp -a "{{ rollback_dir }}/mods" "{{ rollback_dir }}/user_jvm_args.txt" .
+            cp -a "{{ rollback_dir }}/{{ unit }}" "{{ systemd_dir }}/"
+            systemctl daemon-reload
+            systemctl reset-failed {{ unit }} || true
+            systemctl start {{ unit }} {{ service_name }}-backup.timer
+          args:
+            executable: /bin/bash
+          changed_when: true
+
+        - name: Check the restored server
+          ansible.builtin.import_tasks: tasks/wait-ready.yml
+
+        - name: Report the rollback
+          ansible.builtin.fail:
+            msg: >-
+              The upgrade failed and the old mods, world and settings were restored; the server is running again.
+              See {{ rollback_dir }}/failed-upgrade.log, then run tools/apply-updates --undo so that vars/ matches the server.
+
+    - name: Build the player packs
+      ansible.builtin.import_tasks: tasks/client-pack.yml
+
+  handlers:
+    # The server is already stopped and started once by the tasks above.
+    - name: Restart Minecraft
+      ansible.builtin.debug:
+        msg: No extra restart needed
