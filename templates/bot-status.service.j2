@@ -1,0 +1,7 @@
+[Unit]
+Description=Write the Minecraft {{ minecraft_version }} status for the Discord bot
+
+[Service]
+Type=oneshot
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ playbook_dir }}/tools/server-status --json {{ bot_dir }}/status/status.json

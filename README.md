@@ -11,6 +11,8 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
 | `tools/dashboard` | Full-screen dashboard behind `just ui` |
 | `tools/server-status` | Health summary behind `just status` |
+| `bot/bot.py` | Discord bot |
+| `tools/discord-setup` | Stores the Discord webhook, behind `just discord` |
 | `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
 | `tools/apply-updates` | Change the pinned versions in `vars/` |
 
@@ -52,3 +54,15 @@ A new Minecraft version is not handled here: test it as a separate install with 
 
 A timer checks every minute that the server answers, and restarts it after three failed checks in a row.
 A server you stop with `systemctl stop` stays stopped.
+
+## Discord bot
+
+Posts joins, deaths, advancements, a daily recap, and alerts (server down, crashes, failed backups, lag, full disk).
+It runs in a Podman container and can only read the server's log and a status file; it cannot control the server.
+
+    just bot-install            # also part of just install
+    just discord                # paste the webhook URL; it is stored outside this repository
+    just bot                    # what it has posted
+
+Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
+Set `bot_timezone` and `bot_recap_time` in `vars/main.yml`.

@@ -1,0 +1,116 @@
+---
+# The Discord bot, in a container that can only read the server's log and a status file.
+- name: Install Podman and its network tool
+  ansible.builtin.apt:
+    name: [podman, nftables]
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the container settings folder
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Images go on the big disk. This must be in place before Podman first runs.
+- name: Keep container images on the Minecraft disk
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "/etc/containers/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - dest: storage.conf
+      content: |
+        [storage]
+        driver = "overlay"
+        runroot = "/run/containers/storage"
+        graphroot = "{{ container_dir }}"
+    - dest: containers.conf
+      content: |
+        [engine]
+        image_copy_tmp_dir = "storage"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Create the bot folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ container_dir }}", owner: root, mode: "0700" }
+    - { path: "{{ container_dir }}/tmp", owner: root, mode: "0700" }
+    - { path: "{{ bot_dir }}", owner: root, mode: "0755" }
+    - { path: "{{ bot_dir }}/status", owner: root, mode: "0755" }
+    - { path: "{{ bot_dir }}/state", owner: "{{ bot_uid }}", mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Copy the bot
+  ansible.builtin.copy:
+    src: bot/bot.py
+    dest: "{{ bot_dir }}/bot.py"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the bot
+
+# Secret: filled in by "just discord", and never overwritten or committed.
+- name: Create the webhook file (first run only)
+  ansible.builtin.copy:
+    content: |
+      DISCORD_WEBHOOK=
+      DISCORD_ALERT_WEBHOOK=
+    dest: "{{ bot_dir }}/discord.env"
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install the bot's units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: bot.container.j2, dest: "/etc/containers/systemd/{{ service_name }}-bot.container" }
+    - { src: bot-status.service.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-status.service" }
+    - { src: bot-status.timer.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-status.timer" }
+  loop_control:
+    label: "{{ item.src }}"
+  notify: Restart the bot
+
+- name: Look for the container image
+  ansible.builtin.command: "podman image exists {{ bot_image }}"
+  register: image
+  changed_when: false
+  failed_when: image.rc not in [0, 1]
+
+- name: Download the container image
+  ansible.builtin.command: "podman pull --quiet {{ bot_image }}"
+  when: image.rc == 1
+  changed_when: true
+
+- name: Start the status timer
+  ansible.builtin.systemd_service:
+    name: "{{ service_name }}-bot-status.timer"
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply pending restarts
+  ansible.builtin.meta: flush_handlers
+
+- name: Start the bot
+  ansible.builtin.systemd_service:
+    name: "{{ service_name }}-bot.service"
+    state: started

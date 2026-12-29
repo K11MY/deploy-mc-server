@@ -66,6 +66,18 @@ players since="today":
 lag since="today":
     @just _search {{quote(since)}} "Can't keep up"
 
+# Connect the bot to Discord: asks for the webhook, then sends a test message
+discord:
+    @tools/discord-setup
+
+# What the Discord bot has posted
+bot:
+    journalctl -u {{service}}-bot.service -o cat -n 50 -f
+
+# Apply changes to the Discord bot only; does not touch the server
+bot-install:
+    ansible-playbook site.yml --tags bot
+
 # List backups and the next scheduled one
 backups:
     @ls -lh ../backups

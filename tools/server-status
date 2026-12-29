@@ -2,8 +2,9 @@
 """One-screen summary of the Minecraft server. Changes nothing; exits 1 if something needs attention.
 
 With --errors, also lists errors and crash reports from the last 24 hours.
+With --json FILE, writes the readings to a file for the Discord bot instead.
 """
-import collections, os, re, shutil, sys, time
+import collections, json, os, re, shutil, sys, time
 from theme import ansi
 from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
 
@@ -23,6 +24,43 @@ def row(label, text, bad=False, warn=False):
         problems.append(label)
 
 
+
+
+def write_json(path):
+    s = show(unit, 'ActiveState', 'NRestarts', 'InvocationID', 'ActiveEnterTimestampMonotonic')
+    state = s.get('ActiveState', 'unknown')
+    if state == 'inactive' and show(main['service_name'] + '-backup.service', 'ActiveState').get('ActiveState') == 'activating':
+        state = 'backup'
+    out = {'time': time.time(), 'state': state, 'answers': False, 'players': 0, 'lag': 0,
+           'uptime': time.clock_gettime(time.CLOCK_MONOTONIC) - int(s.get('ActiveEnterTimestampMonotonic') or 0) / 1e6}
+    if state == 'active':
+        try:
+            out.update(players=ping()['players']['online'], answers=True)
+        except (OSError, ValueError, KeyError, IndexError):
+            pass
+        out['lag'] = run('journalctl', '-q', '-o', 'cat', f'_SYSTEMD_INVOCATION_ID={s["InvocationID"]}').count("Can't keep up")
+    out['crash_restarts'] = int(s.get('NRestarts') or 0)
+    w = main['service_name'] + '-watchdog'
+    out['watchdog_on'] = show(w + '.timer', 'ActiveState').get('ActiveState') == 'active'
+    out['watchdog_restarts'] = run('journalctl', '-q', '-o', 'cat', '-u', w + '.service', '--since', '24 hours ago').count('RESTARTING')
+    files = sorted(f for f in (os.listdir(backups) if os.path.isdir(backups) else []) if f.endswith('.tar.gz'))
+    out['backup'] = files and {'age': time.time() - os.path.getmtime(os.path.join(backups, files[-1])),
+                               'result': show(main['service_name'] + '-backup.service', 'Result').get('Result')} or None
+    reports = os.path.join(base, 'server', 'crash-reports')
+    out['crash_report'] = max(os.listdir(reports), default=None) if os.path.isdir(reports) else None
+    out['disks'] = []
+    for name, folder in (('The system disk', '/'), ('The Minecraft disk', base)):
+        d = shutil.disk_usage(folder)
+        out['disks'].append({'name': name, 'percent': 100 * d.used / (d.used + d.free), 'free_gb': d.free / 2**30})
+    with open(path + '.new', 'w') as f:
+        json.dump(out, f)
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+
+
+if '--json' in sys.argv[1:-1]:
+    write_json(sys.argv[sys.argv.index('--json') + 1])
+    sys.exit()
 s = show(unit, 'ActiveState', 'SubState', 'NRestarts', 'MemoryCurrent', 'InvocationID', 'ActiveEnterTimestampMonotonic')
 active = s.get('ActiveState') == 'active'
 if active:

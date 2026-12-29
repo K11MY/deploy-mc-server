@@ -52,6 +52,14 @@ server_properties:
   level-name: world
   level-seed: ""
 
+# ---- Discord bot: run "just discord" to connect it; the webhook is a secret and does not go here ----
+bot_image: docker.io/library/python:3.14-alpine
+bot_dir: "{{ base_dir }}/bot"
+bot_uid: "10001"
+bot_timezone: UTC          # such as Europe/London
+bot_recap_time: "21:00"    # daily summary, in that time zone
+container_dir: /home/Minecraft/containers
+
 # ---- Colours of just ui, status and health: mocha or frappe ----
 dashboard_theme: mocha
 

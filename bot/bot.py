@@ -1,0 +1,331 @@
+"""Posts Minecraft server alerts and game events to Discord.
+
+Runs in a container with read-only access to the server's log and to a status file the host writes every minute.
+It has no way to control the server. Without a webhook it only prints what it would post.
+"""
+import collections, datetime, glob, gzip, json, os, queue, random, re, sys, threading, time, urllib.error, urllib.request
+import zoneinfo
+
+env = os.environ.get
+MAIN = env('DISCORD_WEBHOOK', '').strip()
+ALERTS = env('DISCORD_ALERT_WEBHOOK', '').strip() or MAIN
+LOG, STATUS, STATE = env('BOT_LOG', '/logs/latest.log'), env('BOT_STATUS', '/status/status.json'), env('BOT_STATE', '/state/state.json')
+ZONE = zoneinfo.ZoneInfo(env('BOT_TIMEZONE', 'UTC'))
+RECAP = env('BOT_RECAP_TIME', '21:00')
+SPEED = float(env('BOT_TEST_SPEED', '1'))   # tests run the clock faster
+TICK, LEAVE_HOLD, MINUTE = 5 / SPEED, 120 / SPEED, 60 / SPEED
+RED, YELLOW, GREEN = 0xe78284, 0xe5c890, 0xa6d189
+LIMIT = 1900   # Discord refuses messages over 2000 characters
+
+EVENT = re.compile(r'^\[[^\]]+\] \[Server thread/INFO\] \[[^\]]*MinecraftServer/?\]: (?:System chat: )?(.*)$')
+JOINED = re.compile(r'^(\w{2,16}) (joined|left) the game$')
+AWARD = re.compile(r'^(\w{2,16}) has (made the advancement|reached the goal|completed the challenge) \[(.+)\]$')
+DEATH = re.compile(r'^(\w{2,16}) ((?:was|fell|drowned|died|blew up|burned|went|walked|tried to swim|hit the ground|experienced|suffocated|starved|froze'
+                   r'|withered|didn\'t want|discovered|left the confines|got|choked|bled|tripped)\b.*)$')
+outbox = queue.Queue(maxsize=500)
+
+
+def say(text):
+    print(time.strftime('%H:%M:%S'), text, flush=True)
+
+
+def safe(text):
+    """Player-made text, such as item names, must not ping people or add links and formatting."""
+    text = re.sub(r'([\\`*_{}\[\]()#+!|<>~:])', r'\\\1', text[:200])
+    return text.replace('@', '@\u200b').replace('://', ':\u200b//')
+
+
+# ---- Posting ----
+def post(text, colour=None):
+    """Queue a message. Messages with a colour are alerts."""
+    try:
+        outbox.put_nowait((text, colour))
+    except queue.Full:
+        say('Too many unsent messages; dropped one')
+
+
+def send(url, text, colour):
+    body = {'username': 'Minecraft', 'allowed_mentions': {'parse': []}}   # never ping anyone
+    if colour:
+        body['embeds'] = [{'description': text[:LIMIT], 'color': colour}]
+    else:
+        body['content'] = text[:LIMIT]
+    request = urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json', 'User-Agent': 'minecraft-bot/1.0'})
+    for wait in (2, 10, 30, 120, 300, None):
+        final = False
+        try:
+            with urllib.request.urlopen(request, timeout=15):
+                return True
+        except urllib.error.HTTPError as e:
+            problem, final = f'HTTP {e.code}', e.code in (400, 401, 403, 404)
+            if e.code == 429 and wait:   # Discord says how long to wait
+                try:
+                    wait = max(1, min(600, float(e.headers.get('Retry-After', wait))))
+                except ValueError:
+                    pass
+        except (OSError, ValueError) as e:
+            problem = type(e).__name__   # never print the URL: it is a secret
+        if final or wait is None:
+            say(f'Discord refused the message ({problem}); check the webhook' if final else f'Gave up sending a message ({problem})')
+            return False
+        time.sleep(wait / SPEED)
+
+
+def sender():
+    held = None
+    while True:
+        text, colour = held or outbox.get()
+        held = None
+        if not colour:
+            time.sleep(2 / SPEED)   # let game events that happen together share one message
+            while not outbox.empty():
+                other = outbox.get()
+                if other[1] or len(text) + len(other[0]) >= LIMIT:
+                    held = other
+                    break
+                text += '\n' + other[0]
+        say(f'{"ALERT " if colour else ""}{text}')
+        url = ALERTS if colour else MAIN
+        if url:
+            send(url, text, colour)
+
+
+# ---- Memory between restarts ----
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save():
+    try:
+        with open(STATE + '.new', 'w') as f:
+            json.dump(state, f)
+        os.replace(STATE + '.new', STATE)
+    except OSError as e:
+        say(f'Could not save the state: {e.strerror}')
+
+
+state = load()
+for key, empty in (('players', []), ('online', {}), ('deaths', {}), ('day', {}), ('alerts', {}), ('seen', {})):
+    state.setdefault(key, empty)
+
+
+def today():
+    d = state['day']
+    for key, empty in (('played', {}), ('deaths', []), ('awards', {})):
+        d.setdefault(key, empty)
+    return d
+
+
+# ---- Game events ----
+leaving = {}   # players who left a moment ago, in case they are only reconnecting
+
+
+def played(name, until):
+    since = state['online'].get(name)
+    if since:
+        today()['played'][name] = today()['played'].get(name, 0) + max(0, until - since)
+
+
+def count():
+    n = len(state['online'])
+    return f'{n} online' if n else 'nobody online'
+
+
+def event(line):
+    found = EVENT.match(line)
+    if not found:
+        return
+    text, now = found[1], time.time()
+    if m := JOINED.match(text):
+        name = m[1]
+        if m[2] == 'joined':
+            state['online'].setdefault(name, now)
+            if name not in state['players']:
+                state['players'].append(name)
+                post(f'🎉 **{safe(name)}** joined for the first time. Welcome! ({count()})')
+            elif not leaving.pop(name, None):
+                post(f'👋 **{safe(name)}** joined ({count()})')
+        elif name in state['online']:
+            played(name, now)
+            del state['online'][name]
+            leaving[name] = now
+    elif m := AWARD.match(text):
+        icon = {'made': '🏆', 'reached': '🎯', 'completed': '🌟'}[m[2].split()[0]]
+        today()['awards'][m[1]] = today()['awards'].get(m[1], 0) + 1
+        post(f'{icon} **{safe(m[1])}** {m[2].replace("made the advancement", "earned")} **{safe(m[3])}**')
+    elif (m := DEATH.match(text)) and m[1] in state['players']:
+        n = state['deaths'][m[1]] = state['deaths'].get(m[1], 0) + 1
+        today()['deaths'].append(f'{m[1]} {m[2]}'[:200])
+        post(f'💀 **{safe(m[1])}** {safe(m[2])} (death #{n})')
+
+
+def goodbyes():
+    for name, when in list(leaving.items()):
+        if time.time() - when >= LEAVE_HOLD:
+            del leaving[name]
+            post(f'🚪 **{safe(name)}** left ({count()})')
+
+
+def learn(size):
+    """First run: find out from the existing logs who has played before and who is online now, without posting."""
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(LOG), '*.log.gz'))) + [LOG]:
+        state['online'] = {}
+        try:
+            with (gzip.open if path.endswith('.gz') else open)(path, 'rb') as f:
+                text = f.read(size if path == LOG else 50_000_000).decode('utf-8', 'replace')
+        except (OSError, EOFError):
+            continue
+        for line in text.splitlines():
+            found = EVENT.match(line)
+            if found and (m := JOINED.match(found[1])):
+                if m[1] not in state['players']:
+                    state['players'].append(m[1])
+                if m[2] == 'joined':
+                    state['online'][m[1]] = time.time()
+                else:
+                    state['online'].pop(m[1], None)
+
+
+def read_log():
+    """Read new complete lines. Minecraft starts a new latest.log every time it starts."""
+    try:
+        with open(LOG, 'rb') as f:
+            first, size = f.readline(300).decode('utf-8', 'replace'), os.fstat(f.fileno()).st_size
+            if not first.endswith('\n') and len(first) < 300:
+                return   # nothing complete yet
+            if 'log' not in state:
+                learn(size)
+                state.update(log=first, offset=size)
+            if first != state['log'] or size < state['offset']:
+                for name in list(state['online']):   # the server restarted
+                    played(name, time.time())
+                    del state['online'][name]
+                state.update(log=first, offset=0)
+            f.seek(state['offset'])
+            data = f.read(4_000_000)
+    except FileNotFoundError:
+        return
+    end = data.rfind(b'\n') + 1
+    state['offset'] += end
+    for line in data[:end].decode('utf-8', 'replace').splitlines():
+        event(line)
+
+
+# ---- Alerts ----
+pending = {}
+
+
+def check(key, bad, after, problem, fixed, colour=RED):
+    """Post once when something has been bad for a while, and once when it is fine again."""
+    now = time.time()
+    if not bad:
+        pending.pop(key, None)
+        if state['alerts'].pop(key, None):
+            post(f'✅ {fixed}', GREEN)
+    elif key not in state['alerts'] and now - pending.setdefault(key, now) >= after * MINUTE:
+        state['alerts'][key] = now
+        post(problem, colour)
+
+
+def rises(key, value):
+    """How much a counter went up since the last look."""
+    old = state['seen'].get(key)
+    state['seen'][key] = value
+    return max(0, value - old) if old is not None else 0
+
+
+lag_times = collections.deque(maxlen=200)
+
+
+def read_status():
+    try:
+        with open(STATUS) as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {'time': 0}
+    check('monitor', time.time() - s['time'] > 5 * MINUTE, 0, '⚠️ **Monitoring has stopped.** I no longer get status updates from the server machine.',
+          'Monitoring is working again.', YELLOW)
+    if time.time() - s['time'] > 5 * MINUTE:
+        return
+    up = s['state'] == 'active'
+    check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** The watchdog should restart it within a few minutes.',
+          'The server is answering again.')
+    check('failed', s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
+    check('off', s['state'] == 'inactive', 5, '💤 **The server is switched off.**', 'The server is back on.', YELLOW)
+    if rises('watchdog', s['watchdog_restarts']):
+        post('🔄 **The watchdog restarted the server** because it had stopped answering.', YELLOW)
+    if rises('crashes', s['crash_restarts']):
+        post('💥 **The server crashed and was restarted automatically.**', RED)
+    if s['crash_report'] and s['crash_report'] != state['seen'].get('report', s['crash_report']):
+        post(f'📄 New crash report: `{re.sub(r"[^\w.-]", "", s["crash_report"])}`', RED)
+    state['seen']['report'] = s['crash_report']
+    lag_times.extend([time.time()] * min(50, rises('lag', s['lag'])))
+    recent = sum(time.time() - t < 10 * MINUTE for t in lag_times)
+    check('lag', recent >= 5, 0, f'🐌 **The server is lagging:** {recent} warnings in 10 minutes.', 'The lag has cleared.', YELLOW)
+    b = s['backup']
+    check('backup', not b or b['age'] > 26 * 3600 or b['result'] != 'success', 10,
+          '💾 **The last backup failed or is too old.** Run `just backups` to check.', 'Backups are working again.')
+    check('watchdog', not s['watchdog_on'], 15, '⚠️ **The automatic restart check is off.**', 'The automatic restart check is on again.', YELLOW)
+    for d in s['disks']:
+        check('disk ' + d['name'], d['percent'] >= 90 or d['free_gb'] < 1, 5, f'💽 **{d["name"]} is almost full:** {d["percent"]:.0f}% used, {d["free_gb"]:.1f} GB free.',
+              f'{d["name"]} has enough space again.', YELLOW)
+
+
+# ---- Daily recap ----
+def length(seconds):
+    h, m = int(seconds // 3600), int(seconds % 3600 // 60)
+    return f'{h}h {m}m' if h else f'{m}m'
+
+
+def recap(force=False):
+    now = datetime.datetime.now(ZONE)
+    if not force:
+        due = now.strftime('%H:%M') >= RECAP
+        date = now.strftime('%Y-%m-%d')
+        if 'recap' not in state:
+            state['recap'] = date if due else ''
+        if not due or state['recap'] == date:
+            return
+        state['recap'] = date
+    for name in state['online']:
+        played(name, time.time())
+        state['online'][name] = time.time()
+    d = today()
+    state['day'] = {}
+    if not d['played'] and not d['deaths']:
+        return
+    lines = ['🌄 **Today on the server**']
+    for name, seconds in sorted(d['played'].items(), key=lambda x: -x[1])[:10]:
+        dead, won = sum(t.split()[0] == name for t in d['deaths']), d['awards'].get(name, 0)
+        extra = [f'{dead} death{"s" * (dead != 1)}'] * bool(dead) + [f'{won} advancement{"s" * (won != 1)}'] * bool(won)
+        lines.append(f'- **{safe(name)}** played {length(seconds)}' + (': ' + ', '.join(extra) if extra else ''))
+    if d['deaths']:
+        who, how = random.choice(d['deaths']).split(' ', 1)
+        lines.append(f'🪦 Death of the day: **{safe(who)}** {safe(how)}')
+    post('\n'.join(lines))
+
+
+def main():
+    if '--test' in sys.argv:
+        ok = True
+        for url, text, colour in ((MAIN, '⛏️ Hello! The Minecraft bot can post game events here.', None), (ALERTS, '✅ Alerts will look like this.', GREEN)):
+            ok = bool(url) and send(url, text, colour) and ok
+        sys.exit(0 if ok else 'The test failed: check the webhook')
+    say('Started' + ('' if MAIN else ' without a webhook: messages are only printed here'))
+    threading.Thread(target=sender, daemon=True).start()
+    while True:
+        for work in (read_log, goodbyes, read_status, recap):
+            try:
+                work()
+            except Exception as e:   # one bad reading must not stop the bot
+                say(f'{work.__name__}: {e!r}')
+        save()
+        time.sleep(TICK)
+
+
+if __name__ == '__main__':
+    main()

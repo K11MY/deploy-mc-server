@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Asks for the Discord webhook URLs, stores them privately, and sends a test message.
+set -euo pipefail
+file=${DISCORD_ENV:-/home/Minecraft/neoforge-26.4.1/bot/discord.env}
+unit=minecraft-26-4-1-bot
+valid='^https://((canary|ptb)\.)?discord(app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$'
+
+ask() {   # what you paste is not shown
+    read -rsp "$1" url; echo
+    url=${url//[[:space:]]/}
+    if [[ -n $url && ! $url =~ $valid ]]; then
+        echo "That is not a Discord webhook URL. Nothing was changed." >&2; exit 1
+    fi
+}
+ask 'Webhook URL for game events (hidden as you paste): '
+[[ -n $url ]] || { echo 'Nothing entered. Nothing was changed.' >&2; exit 1; }
+main=$url
+ask 'Webhook URL for alerts, or Enter to use the same channel: '
+
+umask 077
+printf 'DISCORD_WEBHOOK=%s\nDISCORD_ALERT_WEBHOOK=%s\n' "$main" "$url" > "$file.new"
+mv "$file.new" "$file"
+systemctl restart "$unit.service"
+sleep 2
+podman exec "$unit" python /app/bot.py --test && echo 'Done. Look for the test messages in Discord.'
