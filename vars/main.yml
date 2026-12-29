@@ -32,6 +32,10 @@ accept_eula: true
 backup_time: "10:00:00"   # server time zone (UTC)
 backup_keep: 7
 
+# ---- Automatic restart: checked every minute ----
+watchdog_failures: 3          # restart after this many failed checks in a row
+watchdog_grace_seconds: 300   # time a server gets to start before it is checked
+
 # ---- server.properties (other keys keep Minecraft's defaults) ----
 server_properties:
   motd: "A Minecraft Server"

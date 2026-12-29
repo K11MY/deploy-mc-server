@@ -34,8 +34,8 @@
 
     - name: Back up before changing anything
       block:
-        - name: Stop the backup timer and the server
-          ansible.builtin.command: "systemctl stop {{ service_name }}-backup.timer {{ unit }}"
+        - name: Stop the timers and the server
+          ansible.builtin.command: "systemctl stop {{ service_name }}-backup.timer {{ service_name }}-watchdog.timer {{ unit }}"
           changed_when: true
 
         - name: Back up the world and settings
@@ -65,7 +65,7 @@
           changed_when: true
       rescue:
         - name: Start the unchanged server again
-          ansible.builtin.command: "systemctl start {{ unit }} {{ service_name }}-backup.timer"
+          ansible.builtin.command: "systemctl start {{ unit }} {{ service_name }}-backup.timer {{ service_name }}-watchdog.timer"
           changed_when: true
 
         - name: Stop here
@@ -104,7 +104,7 @@
             cp -a "{{ rollback_dir }}/{{ unit }}" "{{ systemd_dir }}/"
             systemctl daemon-reload
             systemctl reset-failed {{ unit }} || true
-            systemctl start {{ unit }} {{ service_name }}-backup.timer
+            systemctl start {{ unit }} {{ service_name }}-backup.timer {{ service_name }}-watchdog.timer
           args:
             executable: /bin/bash
           changed_when: true

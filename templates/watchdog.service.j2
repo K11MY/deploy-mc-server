@@ -1,0 +1,6 @@
+[Unit]
+Description=Check that Minecraft {{ minecraft_version }} answers
+
+[Service]
+Type=oneshot
+ExecStart={{ sbin_dir }}/{{ service_name }}-watchdog

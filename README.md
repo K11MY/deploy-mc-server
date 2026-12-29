@@ -47,3 +47,6 @@ A new Minecraft version is not handled here: test it as a separate install with 
     just lag
     just backups
     just logs                   # follow live
+
+A timer checks every minute that the server answers, and restarts it after three failed checks in a row.
+A server you stop with `systemctl stop` stays stopped.

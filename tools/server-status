@@ -84,6 +84,11 @@ if active:
 crashes = int(s.get('NRestarts') or 0)
 row('Crashes', f'{crashes} automatic restarts', crashes > 0)
 
+w = main['service_name'] + '-watchdog'
+restarts = run('journalctl', '-q', '-o', 'cat', '-u', w + '.service', '--since', '24 hours ago').count('RESTARTING')
+on = show(w + '.timer', 'ActiveState').get('ActiveState') == 'active'
+row('Watchdog', f'{"on" if on else "OFF"}, {restarts} restarts in the last 24 hours', not on or restarts > 0)
+
 files = sorted(f for f in (os.listdir(backups) if os.path.isdir(backups) else []) if f.endswith('.tar.gz'))
 result = show(main['service_name'] + '-backup.service', 'Result').get('Result')
 if files:
