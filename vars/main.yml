@@ -6,6 +6,9 @@ neoforge_installer_sha256: "48b18a9dc94dc87e201bd9b8f3db4207efe09640c05c321e8ce7
 java_package: openjdk-25-jre-headless
 java_bin: /usr/lib/jvm/java-25-openjdk-amd64/bin/java
 
+# Raise this when the player packs change, so players can tell them apart
+pack_version: 2
+
 # ---- Locations ----
 base_dir: /home/Minecraft/neoforge-26.4.1
 server_dir: "{{ base_dir }}/server"

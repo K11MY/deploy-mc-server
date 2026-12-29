@@ -1,5 +1,5 @@
 """Shared code for check-updates and apply-updates."""
-import io, json, os, re, shutil, time, urllib.parse, urllib.request, zipfile
+import io, json, os, re, shutil, time, tomllib, urllib.parse, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
 import yaml
 
@@ -31,7 +31,7 @@ def load():
 
 def newest(mod, mc):
     """Return (pinned version, newest version or None). Beta is offered only if a beta is pinned."""
-    q = urllib.parse.urlencode({'loaders': '["neoforge"]', 'game_versions': json.dumps([mc]),
+    q = urllib.parse.urlencode({'loaders': '["iris"]' if mod.get('kind') == 'shader' else '["neoforge"]', 'game_versions': json.dumps([mc]),
                                 'include_changelog': 'false'})
     versions = fetch_json(f'https://api.modrinth.com/v2/project/{mod["name"]}/version?{q}')
     pinned = next((v for v in versions if any(f['hashes']['sha512'] == mod['sha512'] for f in v['files'])), None)
@@ -68,6 +68,36 @@ def same_content(a, b):
     za, zb = (zipfile.ZipFile(io.BytesIO(x)) for x in (a, b))
     da, db = ({n: z.read(n) for n in z.namelist() if not n.endswith('/')} for z in (za, zb))
     return da.keys() == db.keys() and all(da[n] == db[n] for n in da if n != 'META-INF/MANIFEST.MF')
+
+
+def accepts(spec, version):
+    """Check a Maven version range such as [26.4,26.5). Other notations are accepted."""
+    def key(v):
+        return ([int(x) for x in re.findall(r'\d+', v)] + [0] * 6)[:6]
+    parts = re.findall(r'([\[(])([^\])]*)([\])])', spec or '')
+    if not parts:
+        return True
+    v = key(version)
+    for left, body, right in parts:
+        low, _, high = (x.strip() for x in body.partition(','))
+        if ',' not in body:
+            high = low
+        if (not low or v > key(low) or (left == '[' and v == key(low))) and \
+                (not high or v < key(high) or (right == ']' and v == key(high))):
+            return True
+    return False
+
+
+def wrong_minecraft(jar, mc):
+    """Return the Minecraft range a mod declares if it rules out this version. Listings can be wrong about this."""
+    z = zipfile.ZipFile(io.BytesIO(jar))
+    if 'META-INF/neoforge.mods.toml' not in z.namelist():
+        return None
+    deps = tomllib.loads(z.read('META-INF/neoforge.mods.toml').decode('utf-8', 'replace')).get('dependencies', {})
+    for d in (x for group in (deps.values() if isinstance(deps, dict) else [deps]) for x in group):
+        if d.get('modId') == 'minecraft' and d.get('type', 'required') == 'required' and not accepts(d.get('versionRange'), mc):
+            return d['versionRange']
+    return None
 
 
 def curseforge_file(project, filename, jar):

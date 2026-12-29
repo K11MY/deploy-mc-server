@@ -1,6 +1,7 @@
 ---
 # Pinned mod list for Minecraft 26.4.1 / NeoForge, from Modrinth.
 # side: both = server and players, server = server only, client = players only
+# kind: shader = a shader pack, installed in shaderpacks instead of mods
 # curseforge_*: IDs of the same file on CurseForge, for the CurseForge pack.
 # When updating a player mod, update these IDs too.
 mods:
@@ -266,3 +267,79 @@ mods:
     sha512: 9a025d5600678ea81d544625d3d87b8c04170d49b6b5a5a396026cd6e08792793ea2fe42583d44165583fa9ecb1ccba70ae627c35d8ba1eb1aa2dcd4b8ea8532
     curseforge_project: 448233
     curseforge_file: 10144431
+
+  # Client only: performance, and Iris for shaders
+  - name: sodium
+    side: client
+    version: "mc26.4-0.9.4-neoforge"
+    file: "sodium-neoforge-0.9.4+mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/AANobbMI/versions/dlZOrj9H/sodium-neoforge-0.9.4%2Bmc26.4.jar"
+    size: 1211434
+    sha1: 639fe488e61ea12f161c8063a7228118a2eb3ab1
+    sha512: 0d77bfdbecdfbc5317f72216dce50d5cc6d774f4650a172707556191b0e37f0c10a818bf240010b002f41cea246ba32bec158d6fafd1c418eace34949d7072ba
+    curseforge_project: 394468
+    curseforge_file: 10150780
+  - name: iris
+    side: client
+    version: "1.12.5+26.4.1-neoforge"
+    file: "iris-neoforge-1.12.5+mc26.4.1.jar"
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/dTgx1HLS/iris-neoforge-1.12.5%2Bmc26.4.1.jar"
+    size: 3216635
+    sha1: 3b610639683b1b49355e67f36f0fda76efe0cbc2
+    sha512: b9e2de2c21506acd06cdfefdb6ec3ef61447408108781d907a3e9296e129c99c216244c3baed95880d060c29b5897fc8c8e7906aee789f7e9752832cfa6345f7
+    curseforge_project: 455508
+    curseforge_file: 10391968
+  - name: immediatelyfast
+    side: client
+    version: "1.18.1+26.4.1-neoforge"
+    file: "ImmediatelyFast-NeoForge-1.18.1+26.4.1.jar"
+    url: "https://cdn.modrinth.com/data/5ZwdcRci/versions/DB76inz7/ImmediatelyFast-NeoForge-1.18.1%2B26.4.1.jar"
+    size: 115676
+    sha1: 274eb0020009f50227ff394893707d8931bb5875
+    sha512: c9a2fe821b81b24941c7a6234bfbe81a5bf8b3ee38e20e2e02cad725b6165bf88a284622c3e80d79bff90a464199c8a3b2ebd14035b8f3d2ee32f8212772aab3
+    curseforge_project: 686911
+    curseforge_file: 10578767
+  - name: dynamic-fps
+    side: client
+    version: "3.11.12"
+    file: "dynamic-fps-3.11.12+minecraft-26.4.0-neoforge.jar"
+    url: "https://cdn.modrinth.com/data/LQ3K71Q1/versions/LuOkin3t/dynamic-fps-3.11.12%2Bminecraft-26.4.0-neoforge.jar"
+    size: 186945
+    sha1: c76ac66ef0eab81b82ee4902c01811a3f96349a1
+    sha512: ccd6f35d99c1fb1be29ee0e4b3953eb1c419827018f51be1de39ca79f8e3ab50398f025fe313675a46beec3b06895a0a8e299b2a8719436d84c3b4ed79f030bd
+    curseforge_project: 335493
+    curseforge_file: 10271278
+  - name: badoptimizations
+    side: client
+    version: "3.0.2"
+    file: "BadOptimizations-3.0.2-26.1-4.jar"
+    url: "https://cdn.modrinth.com/data/g96Z4WVZ/versions/Yvs8Kmgr/BadOptimizations-3.0.2-26.1-4.jar"
+    size: 75769
+    sha1: 074b20e416206e11713fd98ede0e770bf3530146
+    sha512: 717e0f5c2ff2cad37a796c08e3907e47ffb0ee936570bab5999a8b24e12c44323d00281c6070c0f363ebcdebd71627549fe80cf148e803669c78626409a30dc0
+    curseforge_project: 949555
+    curseforge_file: 10148541
+
+  # Shader packs (off until a player picks one)
+  - name: complementary-reimagined
+    side: client
+    kind: shader
+    version: "r5.10.1"
+    file: "ComplementaryReimagined_r5.10.1.zip"
+    url: "https://cdn.modrinth.com/data/HVnmMxH1/versions/fokAwHpM/ComplementaryReimagined_r5.10.1.zip"
+    size: 567666
+    sha1: 7fc947d1e7032616e39d6adf8a7c5e6fc171b807
+    sha512: 0dd864b05e7682b7321111ffce667b7599bf61f8e99a53790a5fd6911cd16809e4b8f381b5d6b316e930e14eafafe1eb8b6e69a99c51459f931078edb224321e
+    curseforge_project: 627557
+    curseforge_file: 10018745
+  - name: makeup-ultra-fast-shaders
+    side: client
+    kind: shader
+    version: "9.6c"
+    file: "MakeUp-UltraFast-9.6c.zip"
+    url: "https://cdn.modrinth.com/data/izsIPI7a/versions/ymrhTBZ7/MakeUp-UltraFast-9.6c.zip"
+    size: 407003
+    sha1: 57b04255bfc188959785c4404c95491aebb6d28d
+    sha512: a494d1c205aea1408fec0f9e0d29af36074bc675e12d7410f8063d1e711de0dc6e23bd2239fc488ad9d5ce42fc9b60bf2edde81a4c0ddcb078df6768339a51ba
+    curseforge_project: 431203
+    curseforge_file: 10694475

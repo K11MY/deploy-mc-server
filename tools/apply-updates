@@ -48,11 +48,14 @@ def update(mod, new):
     if missing:
         raise RuntimeError('needs a mod that is not on the list: ' + ', '.join(missing))
     f = next((x for x in new['files'] if x['primary']), new['files'][0])
-    if os.path.basename(f['filename']) != f['filename'] or not f['filename'].endswith('.jar'):
+    if os.path.basename(f['filename']) != f['filename'] or not f['filename'].endswith('.zip' if mod.get('kind') == 'shader' else '.jar'):
         raise RuntimeError('unexpected file name ' + f['filename'])
     jar = m.fetch(f['url'])
     if hashlib.sha512(jar).hexdigest() != f['hashes']['sha512']:
         raise RuntimeError('the download does not match its checksum')
+    bad = m.wrong_minecraft(jar, main['minecraft_version'])
+    if bad:
+        raise RuntimeError(f'its file only accepts Minecraft {bad}, whatever Modrinth says')
     out = {'version': json.dumps(new['version_number']), 'file': json.dumps(f['filename']), 'url': json.dumps(f['url']),
            'size': len(jar), 'sha1': hashlib.sha1(jar).hexdigest(), 'sha512': f['hashes']['sha512']}
     if mod['side'] != 'server':

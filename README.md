@@ -32,7 +32,8 @@ Run `just` to list every command.
     just upgrade
     git commit -am "Update mods" && git push
 
-If the upgrade rolls back, run `just undo`. Send players the new pack when a mod they use changed.
+If the upgrade rolls back, run `just undo`. When a player mod changed, raise `pack_version` in `vars/main.yml`,
+run `just pack`, and send players the new pack. Changes to client-only mods and shaders need no `just upgrade`.
 
 A mod pinned to a release is only moved to newer releases; one pinned to a beta can also move to newer betas.
 A new Minecraft version is not handled here: test it as a separate install with a copy of the world.
