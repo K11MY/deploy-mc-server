@@ -23,7 +23,7 @@ java_xms: 4G
 java_xmx: 8G
 
 # Set to true to accept https://aka.ms/MinecraftEULA
-accept_eula: false
+accept_eula: true
 
 # ---- Backups: the server stops briefly while its files are copied ----
 backup_time: "10:00:00"   # server time zone (UTC)
