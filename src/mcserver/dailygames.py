@@ -83,7 +83,8 @@ def clues(stats):
     return [t or (spare.pop() if spare else 'Has not done much of anything yet.') for t in out]
 
 
-def playerdle(server):
+def regulars(server):
+    """The statistics of everyone who has played for at least 10 minutes."""
     with open(server + '/usercache.json') as f:
         names, players = {u['uuid']: u['name'] for u in json.load(f)}, {}
     for path in glob.glob(server + '/world/players/stats/*.json'):
@@ -95,11 +96,67 @@ def playerdle(server):
             continue
         if name and stats.get('minecraft:custom', {}).get('minecraft:play_time', 0) >= 10 * 60 * 20:
             players[name] = stats
+    return players
+
+
+def playerdle(server):
+    players = regulars(server)
     if len(players) < 2:
         return None
     answer = pick.choice(sorted(players))
     others = sorted((n for n in players if n != answer), key=lambda n: -players[n]['minecraft:custom']['minecraft:play_time'])[:24]
     return {'answer': answer, 'clues': clues(players[answer]), 'players': sorted([answer, *others], key=str.lower)}
+
+
+# Questions for two players, and for three or more. None use the totals that /player and /top show.
+THINGS = {
+    'mined': ('Who has mined more **{}**?', 'Who has mined the most **{}**?'), 'crafted': ('Who has crafted more **{}**?', 'Who has crafted the most **{}**?'),
+    'picked_up': ('Who has picked up more **{}**?', 'Who has picked up the most **{}**?'), 'dropped': ('Who has thrown away more **{}**?', 'Who has thrown away the most **{}**?'),
+    'used': ('Who has used **{}** more often?', 'Who has used **{}** the most?'), 'killed': ('Who has killed **{}** more often?', 'Who has killed **{}** the most?'),
+    'killed_by': ('Who has been killed by **{}** more often?', 'Who has been killed by **{}** the most?'), 'broken': ('Who has worn out **{}** more often?', 'Who has worn out **{}** the most?')}
+HABITS = {   # statistic: (more, most, divide by, unit)
+    'boat_one_cm': ('travelled further by boat', 'travelled the furthest by boat', 100, 'blocks'), 'swim_one_cm': ('swum further', 'swum the furthest', 100, 'blocks'),
+    'sprint_one_cm': ('sprinted further', 'sprinted the furthest', 100, 'blocks'), 'fall_one_cm': ('fallen further in total', 'fallen the furthest in total', 100, 'blocks'),
+    'climb_one_cm': ('climbed higher in total', 'climbed the highest in total', 100, 'blocks'), 'sneak_time': ('spent longer sneaking', 'spent the longest sneaking', 20, 'seconds'),
+    'damage_taken': ('lost more health', 'lost the most health', 20, 'hearts'), 'damage_dealt': ('dealt more damage', 'dealt the most damage', 20, 'hearts'),
+    'open_chest': ('opened more chests', 'opened the most chests', 1, ''), 'drop': ('thrown away more items', 'thrown away the most items', 1, ''),
+    'talked_to_villager': ('talked to villagers more often', 'talked to villagers the most', 1, ''), 'sleep_in_bed': ('slept in a bed more often', 'slept in a bed the most', 1, ''),
+    'interact_with_crafting_table': ('used a crafting table more often', 'used a crafting table the most', 1, ''), 'interact_with_furnace': ('used a furnace more often', 'used a furnace the most', 1, '')}
+
+
+def who_did_more(server, rounds=5):
+    """Five questions, from a big difference between the players to a close one."""
+    players = regulars(server)
+    if len(players) < 2:
+        return None
+    topics = []   # (kind, question for two, question for more, unit, {player: value})
+    for key, (more, most, scale, unit) in HABITS.items():
+        topics.append(('habit', f'Who has {more}?', f'Who has {most}?', unit, {n: round(s['minecraft:custom'].get('minecraft:' + key, 0) / scale) for n, s in players.items()}))
+    for kind, (more, most) in THINGS.items():
+        for item in sorted({i for s in players.values() for i in s.get('minecraft:' + kind, {})}):
+            topics.append((kind, more.format(nice(item)), most.format(nice(item)), '', {n: s.get('minecraft:' + kind, {}).get(item, 0) for n, s in players.items()}))
+    choices = []
+    for topic in topics:
+        for size in {2, min(len(players), 3)}:
+            for _ in range(3):
+                group = pick.sample(sorted(players), size)
+                first, second = sorted((topic[4][n] for n in group), reverse=True)[:2]
+                if first > second:   # never a tie, and never something nobody has done
+                    choices.append((second / first, first >= 5, topic, group))
+    choices = [c for c in choices if c[1]] or choices   # 1 against 0 says little
+    out, asked = [], set()
+    for n in range(rounds):
+        left = [c for c in choices if c[2][1] not in asked]
+        if not left:
+            return None
+        low, high = n / rounds, (n + 1) / rounds
+        off = min(max(low - c[0], c[0] - high, 0) for c in left)
+        fits = [c for c in left if max(low - c[0], c[0] - high, 0) <= off]
+        kind = pick.choice(sorted({c[2][0] for c in fits}))   # so that the longest list of items does not take over
+        _, _, topic, group = pick.choice([c for c in fits if c[2][0] == kind])
+        asked.add(topic[1])
+        out.append({'question': topic[1] if len(group) == 2 else topic[2], 'unit': topic[3], 'values': {name: topic[4][name] for name in group}})
+    return out
 
 
 def make(server, folder, zone):
@@ -110,19 +167,25 @@ def make(server, folder, zone):
             old = json.load(f)
     except (OSError, ValueError):
         old = {}
-    if old.get('day', '') >= day:
+    work_for = {'where': lambda: where_is_this(server, folder, number, used), 'who': lambda: playerdle(server), 'more': lambda: who_did_more(server)}
+    same = old.get('day', '') >= day
+    if same and all(name in old for name in work_for):
         return
-    number, used, new = old.get('number', 0) + 1, old.get('used', []), {}
-    for name, work in (('where', lambda: where_is_this(server, folder, number, used)), ('who', lambda: playerdle(server))):
+    # A game that was added today joins today's puzzles, which stay as they are
+    number, used, new = old.get('number', 0) + (not same), old.get('used', []), {k: old[k] for k in work_for if same and k in old}
+    made_map = 'where' not in new
+    for name, work in work_for.items():
+        if name in new:
+            continue
         try:
             new[name] = work()
         except Exception as e:   # one game failing must not stop the other
             print(f'Could not make {name}: {e!r}')
             new[name] = None
-    if new['where']:
+    if made_map and new['where']:
         used = (used + [[new['where']['x'], new['where']['z']]])[-60:]
     with open(path + '.new', 'w') as f:
-        json.dump({'day': day, 'number': number, 'used': used, **new}, f)
+        json.dump({'day': max(day, old.get('day', '')), 'number': number, 'used': used, **new}, f)
     os.replace(path + '.new', path)
     for image in glob.glob(os.path.join(folder, 'where-*.png')):
         if os.path.basename(image) not in (f'where-{number}.png', f'where-{number - 1}.png'):

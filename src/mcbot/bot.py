@@ -315,7 +315,7 @@ def games_today():
             scores.append((sum(done), played_games['people'][user]['name']))
     if not scores:
         return None
-    return '🎮 Daily games: ' + ', '.join(f'**{safe(name)}** {n}' for n, name in sorted(scores, reverse=True)[:10]) + '. Still time for `/whereisthis` and `/playerdle`!'
+    return '🎮 Daily games: ' + ', '.join(f'**{safe(name)}** {n}' for n, name in sorted(scores, reverse=True)[:10]) + '. Still time for `/whereisthis`, `/playerdle` and `/whodidmore`!'
 
 
 def recap(force=False):

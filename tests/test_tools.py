@@ -56,11 +56,39 @@ def test_puzzles_are_made_once_a_day(server, tmp_path):
     assert sorted(p.name for p in tmp_path.glob('*.png')) == ['where-3.png', 'where-4.png']
 
 
+def test_a_new_game_joins_todays_puzzles(server, tmp_path):
+    dailygames.make(str(server), str(tmp_path), 'UTC')
+    g = json.loads((tmp_path / 'games.json').read_text())
+    questions = g.pop('more')
+    assert len(questions) == 5
+    (tmp_path / 'games.json').write_text(json.dumps(g))
+    dailygames.make(str(server), str(tmp_path), 'UTC')
+    after = json.loads((tmp_path / 'games.json').read_text())
+    assert after.pop('more') and after == g
+
+
+def test_questions_are_fair(tmp_path):
+    (tmp_path / 'world/players/stats').mkdir(parents=True)
+    (tmp_path / 'usercache.json').write_text(json.dumps([{'uuid': str(i), 'name': f'P{i}'} for i in range(4)]))
+    for i in range(4):
+        things = {f'minecraft:thing_{n}': 10 + (i * n) % 37 for n in range(40)}
+        (tmp_path / f'world/players/stats/{i}.json').write_text(json.dumps({'stats': {'minecraft:custom': {'minecraft:play_time': 72000, 'minecraft:jump': i, 'minecraft:open_chest': 9 * i}, 'minecraft:mined': things, 'minecraft:used': things}}))
+    gaps = [0.0] * 5
+    for _ in range(40):
+        rounds = dailygames.who_did_more(str(tmp_path))
+        assert len({q['question'] for q in rounds}) == 5
+        for n, q in enumerate(rounds):
+            first, second = sorted(q['values'].values(), reverse=True)[:2]
+            assert first > second and len(q['values']) in (2, 3) and 'jump' not in q['question']
+            gaps[n] += second / first / 40
+    assert gaps == sorted(gaps)   # later rounds are closer
+
+
 def test_one_broken_game_does_not_stop_the_other(server, tmp_path, monkeypatch):
     monkeypatch.setattr(dailygames, 'where_is_this', lambda *a: 1 / 0)
     dailygames.make(str(server), str(tmp_path), 'UTC')
     g = json.loads((tmp_path / 'games.json').read_text())
-    assert g['where'] is None and g['who']
+    assert g['where'] is None and g['who'] and g['more']
 
 
 def test_clues_never_mention_the_name():

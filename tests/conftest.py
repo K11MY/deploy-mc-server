@@ -83,7 +83,8 @@ def server(tmp_path_factory):
     (s / 'usercache.json').write_text(json.dumps([{'uuid': u, 'name': n} for u, (n, _, _) in people.items()]))
     for u, (_, ticks, deaths) in people.items():
         custom = {'minecraft:play_time': ticks, 'minecraft:deaths': deaths, 'minecraft:jump': 10, 'minecraft:walk_one_cm': 150000, 'minecraft:fall_one_cm': 9900, 'minecraft:open_chest': 1}
-        (stats / f'{u}.json').write_text(json.dumps({'stats': {'minecraft:custom': custom, 'minecraft:mined': {'minecraft:stone': 5, 'create:zinc_ore': 9}}}))
+        (stats / f'{u}.json').write_text(json.dumps({'stats': {'minecraft:custom': custom, 'minecraft:mined': {'minecraft:stone': 5, 'create:zinc_ore': 9},
+                                                              'minecraft:picked_up': {f'minecraft:thing_{n}': 5 + n + ticks // 6000 * (n % 4) for n in range(12)}}}))
     (won / 'u1.json').write_text(json.dumps({
         'minecraft:story/mine_stone': {'done': True, 'criteria': {'x': '2026-12-29 12:18:22 +0000'}}, 'create:brass_casing': {'done': True, 'criteria': {'x': '2026-12-29 13:00:00 +0000'}},
         'minecraft:story/root': {'done': True, 'criteria': {}}, 'minecraft:end/kill_dragon': {'done': False, 'criteria': {}}, 'DataVersion': 1}))

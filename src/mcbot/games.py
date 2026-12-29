@@ -1,4 +1,4 @@
-"""The daily games: /whereisthis, /playerdle and /games. The server machine makes the puzzles; this file runs the play."""
+"""The daily games: /whereisthis, /playerdle, /whodidmore and /games. The server machine makes the puzzles; this file runs the play."""
 import json, math, os, re
 
 GUESSES, CLOSE = 5, 64
@@ -210,6 +210,54 @@ def add(tree, status_file, state_file, safe, say):
         play = store.play(g['number'], interaction.user, 'who')
         await interaction.response.send_message(embed=who_card(g, play), view=who_view(g, play), ephemeral=True)
 
+    # ---- Who Did More? ----
+    def winner(question):
+        return max(question['values'], key=question['values'].get)
+
+    def more_card(g, play):
+        rounds, picks, done = g['more'], play['guesses'], play['points'] is not None
+        lines = []
+        for i, (q, name) in enumerate(zip(rounds, picks, strict=False), 1):
+            unit = ' ' + q['unit'] if q['unit'] else ''
+            numbers = ', '.join(f'{"**" if n == winner(q) else ""}{safe(n)} {v:,}{unit}{"**" if n == winner(q) else ""}' for n, v in sorted(q['values'].items(), key=lambda x: -x[1]))
+            lines.append(f'{"✅" if name == winner(q) else "❌"} `{i}.` {q["question"]}\n-# You said {safe(name)}. {numbers}')
+        lines.append(f'\nYou got **{play["points"]} of {len(rounds)}**.' if done else f'\n**Round {len(picks) + 1} of {len(rounds)}**\n### {rounds[len(picks)]["question"]}')
+        return discord.Embed(title=f'⚖️ Who Did More? #{g["number"]}', description='\n'.join(lines), colour=BLUE if not done else GREEN if play['points'] * 2 > len(rounds) else RED)
+
+    def more_view(g, play):
+        view, rounds, number, turn = discord.ui.View(timeout=840), g['more'], g['number'], len(play['guesses'])
+        if play['points'] is not None:
+            view.add_item(Share(f'played ⚖️ Who Did More? #{number}: ' + ''.join('🟩' if n == winner(q) else '🟥' for q, n in zip(rounds, play['guesses'], strict=False)) + f' {play["points"]}/{len(rounds)}'))
+            return view
+
+        def choice(name):
+            button = discord.ui.Button(label=name, style=discord.ButtonStyle.primary)
+
+            async def choose(interaction):
+                now = today()
+                if now.get('number') != number or not now.get('more'):
+                    return await closed(interaction)
+                p = store.play(number, interaction.user, 'more')
+                if len(p['guesses']) == turn:   # a double click must not answer the next round
+                    p['guesses'].append(name)
+                    if len(p['guesses']) == len(rounds):
+                        store.finish(number, interaction.user, p, sum(n == winner(q) for q, n in zip(rounds, p['guesses'], strict=True)))
+                    store.save()
+                await interaction.response.edit_message(embed=more_card(now, p), view=more_view(now, p))
+            button.callback = choose
+            return button
+        for name in rounds[turn]['values']:
+            view.add_item(choice(name))
+        return view
+
+    @tree.command(description='Daily game: five questions about who in our group has done more')
+    async def whodidmore(interaction: discord.Interaction):
+        g = today()
+        if not g.get('more'):
+            return await closed(interaction, 'There are no questions today. It needs at least two people who have played for 10 minutes.')
+        play = store.play(g['number'], interaction.user, 'more')
+        await interaction.response.send_message(embed=more_card(g, play), view=more_view(g, play), ephemeral=True)
+
     # ---- Leaderboard ----
     @tree.command(description='Leaderboard for the daily games')
     async def games(interaction: discord.Interaction):
@@ -220,5 +268,5 @@ def add(tree, status_file, state_file, safe, say):
             streak = p['streak'] if p['last'] >= number - 1 else 0
             lines.append(f'{MEDALS[i] if i < 3 else f"{i + 1}."} **{safe(p["name"])}**: {points_text(p["points"])} in {p["games"]} game{"" if p["games"] == 1 else "s"}' + (f', 🔥 {streak} days' if streak > 1 else ''))
         e = discord.Embed(title='🎮 Daily games', description='\n'.join(lines) or 'Nobody has played yet. Be the first!', colour=MAUVE)
-        await interaction.response.send_message(embed=e.set_footer(text='Play today with /whereisthis and /playerdle'))
+        await interaction.response.send_message(embed=e.set_footer(text='Play today with /whereisthis, /playerdle and /whodidmore'))
     return store

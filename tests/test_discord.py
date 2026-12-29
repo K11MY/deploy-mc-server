@@ -5,7 +5,8 @@ from discord import app_commands
 from mcbot import games, slash
 
 PUZZLE = {'day': '2026-12-30', 'number': 5, 'where': {'x': 100, 'z': -200, 'image': 'where-5.png', 'spawn': [0, 0], 'range': [-500, 500, -500, 500]},
-          'who': {'answer': 'Alex', 'clues': ['c1', 'c2', 'c3', 'c4', 'c5'], 'players': ['Alex', 'Bo_b']}}
+          'who': {'answer': 'Alex', 'clues': ['c1', 'c2', 'c3', 'c4', 'c5'], 'players': ['Alex', 'Bo_b']},
+          'more': [{'question': f'Q{n}?', 'unit': 'blocks' if n else '', 'values': {'Bo_b': 1000 + n, 'Alex': 5}} for n in range(5)]}
 PERSON = {'played': 5025, 'deaths': 3, 'mobs': 1, 'jumps': 2, 'fish': 0, 'walked': 1500, 'mined': 4, 'crafted': 5, 'achieved': 1,
           'achievements': [{'title': 'Stone Age', 'about': 'Mine', 'frame': 'task', 'time': 1}]}
 STATUS = {'state': 'active', 'answers': True, 'uptime': 4000, 'players': 1, 'max_players': 20, 'lag': 0, 'backup': {'age': 60, 'result': 'success'}, 'version': 'v',
@@ -97,7 +98,7 @@ def text(shown):
 
 def test_every_command_is_valid_for_discord(client):
     names = {c.name for c in client.tree.get_commands()}
-    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games', 'restart'}
+    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games', 'restart', 'whodidmore'}
     for c in client.tree.get_commands():
         assert 0 < len(c.to_dict(client.tree)['description']) <= 100
 
@@ -121,7 +122,7 @@ def test_commands_are_added_to_each_server_once(client, monkeypatch):
         await app.on_ready()
         await app.on_guild_join(SimpleNamespace(id=2))
     asyncio.run(go())
-    assert synced == [(1, 11), (2, 11)] and cleared == [[]]
+    assert synced == [(1, 12), (2, 12)] and cleared == [[]]
 
 
 def test_only_the_owner_can_restart(client, monkeypatch):
@@ -249,6 +250,25 @@ def test_playerdle(client):
     bo = User(2, 'Bo')
     lost = client.press(client.press(client.run('playerdle', bo), 'menu', bo, pick='Bo_b'), 'Lock in Bo_b', bo)
     assert 'It was Alex' in text(lost) and client.scores()['people']['2']['points'] == 0
+
+
+def test_who_did_more(client):
+    first = k = client.run('whodidmore')
+    assert k['ephemeral'] and 'Round 1 of 5' in text(k) and '1,000' not in text(k)
+    k = client.press(k, 'Bo_b')
+    again = client.press(first, 'Alex')   # an old button must not answer the next round
+    assert text(again) == text(k) and 'Round 2 of 5' in text(k) and r'**Bo\_b 1,000**, Alex 5' in text(k)
+    k = client.press(k, 'Alex')
+    assert '❌ `2.`' in text(k) and r'**Bo\_b 1,001 blocks**, Alex 5 blocks' in text(k)
+    client.restart()
+    k = client.run('whodidmore')
+    for _ in range(3):
+        k = client.press(k, 'Bo_b')
+    assert '4 of 5' in text(k) and client.scores()['people']['1']['points'] == 4
+    shared = client.press(k, 'Share')
+    assert '🟩🟥🟩🟩🟩 4/5' in shared and 'Bo' not in shared
+    client.puzzle(PUZZLE | {'number': 6, 'more': None})
+    assert 'has ended' in client.press(first, 'Alex')['content'] and 'no questions' in client.run('whodidmore')['content']
 
 
 def test_next_day_streaks_and_recap(client):
