@@ -75,7 +75,7 @@ jobs:
           import re
           text = re.sub(r'\x1b\[[0-9;]*m', '', open('molecule.log', errors='replace').read())
           lines = text.splitlines()
-          errors = [x[:1500] for i, x in enumerate(lines) if re.search(r'fatal:|FAILED|\[ERROR\]|ERROR  ', x)][:8]
+          errors = ['\n'.join(lines[i:i + 25])[:2500] for i, x in enumerate(lines) if re.search(r'fatal:|\[ERROR\]', x)][:3]
           print('::error title=Molecule::' + ('\n'.join(errors) + '\n-----\n' + '\n'.join(lines[-50:])[-5000:]).replace('%', '%25').replace('\n', '%0A'))
           PY
 

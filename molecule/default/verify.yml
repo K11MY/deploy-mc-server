@@ -48,7 +48,7 @@
       ansible.builtin.find:
         paths: ["{{ client_dir }}", "{{ backup_dir }}"]
         patterns: ["*.mrpack", "*-curseforge.zip", "minecraft-*.tar.gz"]
-        size: 1k
+        size: 500b   # the CurseForge pack is only a short list of mods
       register: files
       failed_when: files.files | length < 3
 
