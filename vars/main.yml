@@ -52,6 +52,9 @@ server_properties:
   level-name: world
   level-seed: ""
 
+# ---- Colours of just ui, status and health: mocha or frappe ----
+dashboard_theme: mocha
+
 # ---- Worked out from the settings above; no need to edit ----
 server_mods: "{{ mods | selectattr('side', 'in', ['both', 'server']) | list }}"
 client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"

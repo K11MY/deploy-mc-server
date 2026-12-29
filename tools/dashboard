@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Full-screen dashboard for the Minecraft server. Run it with: just ui"""
 import collections, curses, locale, os, re, shutil, signal, subprocess, sys, threading, time
+from theme import BASIC, THEMES, nearest, rgb
 from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
 
 NAME = main['service_name']
 GRACE = main.get('watchdog_grace_seconds', 300)
 FILTERS = ('all', 'problems', 'players', 'chat')
-KEYS = (('r', 'restart'), ('s', 'start/stop'), ('b', 'backup'), ('u', 'updates'), ('f', 'filter'), ('↑↓', 'scroll'), ('q', 'quit'))
+KEYS = (('r', 'restart'), ('s', 'on/off'), ('b', 'backup'), ('u', 'updates'), ('f', 'filter'), ('t', 'theme'), ('↑↓', 'scroll'), ('q', 'quit'))
 BLOCKS = ' ▁▂▃▄▅▆▇█'
 Line = collections.namedtuple('Line', 'time level kind text')
 
@@ -185,16 +186,18 @@ def confirm_text(key):
 
 
 # ---- Drawing ----
-def setup_colours():
+def setup_colours(theme):
     curses.start_color()
-    curses.use_default_colors()
     many = curses.COLORS >= 256
-    shades = {'green': (curses.COLOR_GREEN, 114), 'yellow': (curses.COLOR_YELLOW, 221), 'red': (curses.COLOR_RED, 203), 'blue': (curses.COLOR_BLUE, 75),
-              'purple': (curses.COLOR_MAGENTA, 176), 'cyan': (curses.COLOR_CYAN, 80), 'grey': (curses.COLOR_WHITE, 244), 'white': (curses.COLOR_WHITE, 254)}
+    codes = nearest(theme) if many else BASIC
+    if many and curses.can_change_color():
+        # Set the exact shades. A terminal that ignores this still shows the closest standard ones.
+        for name, code in codes.items():
+            curses.init_color(code, *(-(-v * 1000 // 255) for v in rgb(theme, name)))
     colours = {}
-    for n, (name, (basic, rich)) in enumerate(shades.items(), 1):
-        curses.init_pair(n, rich if many else basic, -1)
-        colours[name] = curses.color_pair(n) | (curses.A_DIM if name == 'grey' and not many else 0)
+    for n, name in enumerate(codes, 1):
+        curses.init_pair(n, codes[name], codes['base'])
+        colours[name] = curses.color_pair(n) | (curses.A_DIM if name in ('grey', 'faint') and not many else 0)
     return colours
 
 
@@ -204,9 +207,15 @@ def level_colour(pct):
 
 class Screen:
     def __init__(self, win):
-        self.win, self.c = win, setup_colours()
+        self.win = win
+        self.use(main.get('dashboard_theme', 'mocha'))
 
-    def put(self, y, x, text, colour='white', attr=0, width=None):
+    def use(self, theme):
+        self.theme, self.c = theme, setup_colours(theme)
+        self.win.bkgd(' ', self.c['text'])
+        self.win.clear()
+
+    def put(self, y, x, text, colour='text', attr=0, width=None):
         h, w = self.win.getmaxyx()
         room = w - x - (1 if y == h - 1 else 0)
         room = room if width is None else min(room, width)
@@ -223,12 +232,12 @@ class Screen:
             self.put(y + i, x, '│', colour)
             self.put(y + i, x + w - 1, '│', colour)
         self.put(y + h - 1, x, '╰' + '─' * (w - 2) + '╯', colour)
-        self.put(y, x + 2, f' {title} ', 'white', curses.A_BOLD)
+        self.put(y, x + 2, f' {title} ', 'lavender', curses.A_BOLD)
 
     def meter(self, y, x, w, pct, colour=None):
         full = round(w * min(100, max(0, pct)) / 100)
         self.put(y, x, '■' * full, colour or level_colour(pct))
-        self.put(y, x + full, '■' * (w - full), 'grey', curses.A_DIM)
+        self.put(y, x + full, '■' * (w - full), 'faint')
 
     def graph(self, y, x, h, w, values):
         """A column chart from 0 to 100%, newest on the right."""
@@ -244,7 +253,7 @@ class Screen:
 def server_state():
     state = st.service.get('ActiveState')
     if st.busy == 'Backup' or show_backup_running():
-        return 'BACKING UP', 'cyan'
+        return 'BACKING UP', 'teal'
     if state == 'active':
         if st.ping:
             return 'RUNNING', 'green'
@@ -288,7 +297,7 @@ def wanted(line, which):
     return which == 'all' or line.kind in {'problems': ('problem', 'warning'), 'players': ('player',), 'chat': ('chat', 'player')}[which]
 
 
-LOG_COLOURS = {'problem': 'red', 'warning': 'yellow', 'player': 'green', 'chat': 'cyan', 'system': 'purple', 'detail': 'grey', 'info': 'white'}
+LOG_COLOURS = {'problem': 'red', 'warning': 'yellow', 'player': 'green', 'chat': 'teal', 'system': 'mauve', 'detail': 'grey', 'info': 'text'}
 
 
 def draw(s, which, scroll, question):
@@ -300,7 +309,7 @@ def draw(s, which, scroll, question):
     bold = curses.A_BOLD
     label, colour = server_state()
     s.put(0, 1, 'MINECRAFT', 'green', bold)
-    s.put(0, 11, main['minecraft_version'], 'white', bold)
+    s.put(0, 11, main['minecraft_version'], 'text', bold)
     s.put(0, 19, f'● {label}', colour, bold)
     if st.service.get('ActiveState') == 'active':
         s.put(0, 22 + len(label), f'up {ago(uptime())}', 'grey')
@@ -318,7 +327,7 @@ def draw(s, which, scroll, question):
     for i, (name, pct, text, colour) in enumerate(rows):
         s.put(6 + i, 2, name, 'grey')
         s.meter(6 + i, 11, max(4, left - 25), pct, colour)
-        s.put(6 + i, left - 12, text, 'white', bold, 10)
+        s.put(6 + i, left - 12, text, 'text', bold, 10)
     disk = '  '.join(f'{name} {pct:.0f}%' for name, pct, _ in st.disks)
     worst = max((pct for _, pct, _ in st.disks), default=0)
     s.put(10, 2, disk, 'red' if worst >= 90 else 'yellow' if worst >= 80 else 'green', 0, left - 4)
@@ -330,16 +339,16 @@ def draw(s, which, scroll, question):
     for i, (name, text, colour) in enumerate(list(health_rows())[:top - 2]):
         s.put(2 + i, left + 2, '●', colour)
         s.put(2 + i, left + 4, name, 'grey')
-        s.put(2 + i, left + 13, text, 'white' if colour == 'green' else colour, 0, hw - 15)
+        s.put(2 + i, left + 13, text, 'text' if colour == 'green' else colour, 0, hw - 15)
 
     # Players
     x = left + hw
     players = st.ping['players'] if st.ping else {'online': 0, 'max': 0}
-    s.box(1, x, top, split, f'players {players["online"]}/{players["max"]}', 'purple')
+    s.box(1, x, top, split, f'players {players["online"]}/{players["max"]}', 'mauve')
     names = [p['name'] for p in players.get('sample', [])]
     for i, name in enumerate(names[:top - 2]):
         s.put(2 + i, x + 2, '● ', 'green')
-        s.put(2 + i, x + 4, name, 'white', bold, split - 6)
+        s.put(2 + i, x + 4, name, 'text', bold, split - 6)
     if not names:
         s.put(2, x + 2, 'nobody online', 'grey', 0, split - 4)
 
@@ -349,11 +358,11 @@ def draw(s, which, scroll, question):
         title, lines = st.popup
         s.box(y, 0, lh, w, f'{title}, press any key to close', 'yellow')
         for i, text in enumerate(lines[:lh - 2]):
-            s.put(y + 1 + i, 2, text, 'white', 0, w - 4)
+            s.put(y + 1 + i, 2, text, 'text', 0, w - 4)
     else:
         lines = [n for n in list(st.log) if wanted(n, which)]
         scroll = min(scroll, max(0, len(lines) - (lh - 2)))
-        s.box(y, 0, lh, w, f'log: {which}' + (f' ({scroll} lines back)' if scroll else ''), 'cyan')
+        s.box(y, 0, lh, w, f'log: {which}' + (f' ({scroll} lines back)' if scroll else ''), 'teal')
         end = len(lines) - scroll
         for i, n in enumerate(lines[max(0, end - (lh - 2)):end]):
             s.put(y + 1 + i, 2, n.time, 'grey')
@@ -374,7 +383,7 @@ def draw(s, which, scroll, question):
             s.put(h - 2, 1, st.message, 'red' if st.message_bad else 'green', bold)
         x = 1
         for key, name in KEYS:
-            s.put(h - 1, x, key, 'yellow', bold)
+            s.put(h - 1, x, key, 'peach', bold)
             s.put(h - 1, x + len(key) + 1, name, 'grey')
             x += len(key) + len(name) + 3
     s.win.refresh()
@@ -413,6 +422,10 @@ def ui(win):
             action('Updates', sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'check-updates'), popup=True)
         elif char == 'f':
             which, scroll = (which + 1) % len(FILTERS), 0
+        elif char == 't':
+            names = list(THEMES)
+            s.use(names[(names.index(s.theme) + 1) % len(names)])
+            say(f'Theme: Catppuccin {s.theme.title()}')
         elif key == curses.KEY_UP:
             scroll += 1
         elif key == curses.KEY_DOWN:

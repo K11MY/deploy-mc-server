@@ -4,6 +4,7 @@
 With --errors, also lists errors and crash reports from the last 24 hours.
 """
 import collections, os, re, shutil, sys, time
+from theme import ansi
 from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
 
 problems = []
@@ -11,13 +12,13 @@ problems = []
 COLOUR = sys.stdout.isatty() and 'NO_COLOR' not in os.environ
 
 
-def paint(code, text):
-    return f'\033[{code}m{text}\033[0m' if COLOUR else text
+def paint(colour, text, bold=False):
+    return f'{ansi(main.get("dashboard_theme", "mocha"), colour, bold)}{text}\033[0m' if COLOUR else text
 
 
 def row(label, text, bad=False, warn=False):
-    mark = paint('1;31', '!!') if bad else paint('1;33', '--') if warn else paint('1;32', 'ok')
-    print(f'{mark}  {paint("1", f"{label:<10}")} {paint("31", text) if bad else paint("33", text) if warn else text}')
+    mark = paint('red', '!!', True) if bad else paint('yellow', '--', True) if warn else paint('green', 'ok', True)
+    print(f'{mark}  {paint("blue", f"{label:<10}", True)} {paint("red" if bad else "yellow" if warn else "text", text)}')
     if bad:
         problems.append(label)
 
@@ -73,7 +74,7 @@ if '--errors' in sys.argv[1:]:
     crashed = [f for f in sorted(os.listdir(folder)) if time.time() - os.path.getmtime(os.path.join(folder, f)) < 86400] \
         if os.path.isdir(folder) else []
     real = {k: n for k, n in seen.items() if not any(h in k for h in HARMLESS)}
-    print('\n' + paint('1;36', 'Last 24 hours'))
+    print('\n' + paint('mauve', 'Last 24 hours', True))
     row('Errors', f'{sum(real.values())} ({len(real)} different)', bool(real))
     for k, n in collections.Counter(real).most_common(15):
         print(f'      {n}x {k[:180]}')
@@ -85,5 +86,5 @@ if '--errors' in sys.argv[1:]:
     for f in crashed[-5:]:
         print(f'      {os.path.join(folder, f)}')
 
-print('\n' + (paint('1;31', 'Needs attention: ' + ', '.join(problems)) if problems else paint('1;32', 'All good')))
+print('\n' + (paint('red', 'Needs attention: ' + ', '.join(problems), True) if problems else paint('green', 'All good', True)))
 sys.exit(bool(problems))

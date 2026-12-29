@@ -41,7 +41,7 @@ A new Minecraft version is not handled here: test it as a separate install with 
 
 ## Monitor
 
-    just ui                     # full-screen dashboard
+    just ui                     # full-screen dashboard; t switches theme, or set dashboard_theme in vars/main.yml
     just health                 # status, plus errors and crash reports from the last 24 hours
     just status                 # players, memory, crashes, backup, disk
     just errors                 # or: just errors "3 days ago"
