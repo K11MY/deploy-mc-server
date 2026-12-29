@@ -53,16 +53,6 @@
   loop_control:
     label: "{{ item.path }}"
 
-- name: Copy the bot
-  ansible.builtin.copy:
-    src: bot/{{ item }}
-    dest: "{{ bot_dir }}/{{ item }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: [bot.py, slash.py]
-  notify: Restart the bot
-
 # Secret: filled in by "just discord" and "just discord-bot", and never overwritten or committed.
 - name: Create the webhook file (first run only)
   ansible.builtin.copy:
@@ -99,7 +89,7 @@
 
 - name: Build the container image
   ansible.builtin.command:
-    argv: [podman, build, --quiet, --build-arg, "BASE={{ bot_base_image }}", --tag, "{{ bot_image }}", "{{ playbook_dir }}/bot"]
+    argv: [podman, build, --quiet, --tag, "{{ bot_image }}", "{{ playbook_dir }}/bot"]
   environment:
     TMPDIR: "{{ container_dir }}/tmp"
   when: image.rc == 1

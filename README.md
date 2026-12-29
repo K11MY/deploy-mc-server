@@ -67,6 +67,9 @@ It runs in a Podman container and can only read the server's log and a status fi
 For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`), create an application in the
 [Discord Developer Portal](https://discord.com/developers/applications), copy its bot token, run `just discord-bot` and open the link it prints.
 
+The container is built from `bot/Dockerfile`. The server builds its own copy with `just bot-install`; GitHub also publishes one to
+`ghcr.io/k11my/minecraft-discord-bot` whenever `bot/` changes.
+
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
 `just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;
 AEST means Brisbane time, which has no daylight saving. The recap time is `bot_recap_time` in `vars/main.yml`.

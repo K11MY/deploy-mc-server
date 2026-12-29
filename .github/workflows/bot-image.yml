@@ -1,0 +1,39 @@
+# Builds the Discord bot's container and publishes it to ghcr.io when the bot changes.
+name: Bot image
+on:
+  push:
+    branches: [main]
+    paths: ['bot/**', '.github/workflows/bot-image.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: bot-image
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/minecraft-discord-bot"
+          echo "image=$image" >> "$GITHUB_ENV"
+          docker build --tag "$image:latest" --tag "$image:${GITHUB_SHA::7}" bot
+
+      - name: Check that it starts
+        run: |
+          docker run --rm --read-only "$image:latest" python -c "import sys; sys.path.insert(0, '/app'); import bot, slash; slash.build(bot.state, '', bot.safe, bot.length, print); print('ok')"
+
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push --all-tags "$image"

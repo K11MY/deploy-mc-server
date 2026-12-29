@@ -53,7 +53,6 @@ server_properties:
   level-seed: ""
 
 # ---- Discord bot: run "just discord" to connect it; the webhook is a secret and does not go here ----
-bot_base_image: docker.io/library/python:3.14-alpine
 bot_dir: "{{ base_dir }}/bot"
 bot_uid: "10001"
 bot_timezone: Australia/Sydney          # change with: just timezone AEDT
@@ -69,6 +68,6 @@ client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"
 bundled_mods: "{{ client_mods | selectattr('source', 'defined') | selectattr('source', 'equalto', 'curseforge') | list }}"
 neoforge_args: "libraries/net/neoforged/neoforge/{{ neoforge_version }}/unix_args.txt"
 # Named after its contents, so changing them builds a new image
-bot_image: "localhost/minecraft-bot:{{ ((lookup('file', playbook_dir ~ '/bot/Containerfile') ~ lookup('file', playbook_dir ~ '/bot/requirements.txt') ~ bot_base_image) | hash('sha256'))[:12] }}"
+bot_image: "localhost/minecraft-bot:{{ (lookup('file', playbook_dir ~ '/bot/Dockerfile') ~ lookup('file', playbook_dir ~ '/bot/requirements.txt') ~ lookup('file', playbook_dir ~ '/bot/bot.py') ~ lookup('file', playbook_dir ~ '/bot/slash.py')) | hash('sha256') | truncate(12, true, '') }}"
 systemd_dir: /etc/systemd/system
 sbin_dir: /usr/local/sbin
