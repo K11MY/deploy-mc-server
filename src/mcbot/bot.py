@@ -302,8 +302,8 @@ def length(seconds):
 def games_today():
     """One recap line about the daily games, if anyone played."""
     try:
-        with open(os.path.join(os.path.dirname(STATUS), 'games.json')) as f:
-            number = json.load(f)['number']
+        from . import games
+        number = games.current(os.path.dirname(STATUS))['number']
         with open(os.path.join(os.path.dirname(STATE), 'games.json')) as f:
             played_games = json.load(f)
     except (OSError, ValueError, KeyError):

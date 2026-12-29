@@ -159,34 +159,59 @@ def who_did_more(server, rounds=5):
     return out
 
 
-def make(server, folder, zone):
-    """Make today's puzzles, unless that has been done."""
-    path, day = os.path.join(folder, 'games.json'), datetime.datetime.now(zoneinfo.ZoneInfo(zone)).strftime('%Y-%m-%d')
+def read(path):
     try:
         with open(path) as f:
-            old = json.load(f)
+            return json.load(f)
     except (OSError, ValueError):
-        old = {}
+        return {}
+
+
+def puzzles(server, folder, day, number, old, keep):
+    """Make one day's games. The ones in keep stay as they are."""
+    used = old.get('used', [])
     work_for = {'where': lambda: where_is_this(server, folder, number, used), 'who': lambda: playerdle(server), 'more': lambda: who_did_more(server)}
-    same = old.get('day', '') >= day
-    if same and all(name in old for name in work_for):
-        return
-    # A game that was added today joins today's puzzles, which stay as they are
-    number, used, new = old.get('number', 0) + (not same), old.get('used', []), {k: old[k] for k in work_for if same and k in old}
-    made_map = 'where' not in new
+    new = {k: keep[k] for k in work_for if k in keep}
     for name, work in work_for.items():
         if name in new:
             continue
         try:
             new[name] = work()
-        except Exception as e:   # one game failing must not stop the other
+        except Exception as e:   # one game failing must not stop the others
             print(f'Could not make {name}: {e!r}')
             new[name] = None
-    if made_map and new['where']:
-        used = (used + [[new['where']['x'], new['where']['z']]])[-60:]
+        if name == 'where' and new[name]:
+            used = [*used, [new[name]['x'], new[name]['z']]][-60:]
+    return {'day': day, 'number': number, 'used': used, **new}
+
+
+def write(path, data):
     with open(path + '.new', 'w') as f:
-        json.dump({'day': max(day, old.get('day', '')), 'number': number, 'used': used, **new}, f)
+        json.dump(data, f)
     os.replace(path + '.new', path)
+
+
+def make(server, folder, zone, now=None):
+    """Runs every minute. Makes today's games if they are missing, and tomorrow's shortly before midnight.
+
+    The bot changes from games.json to next.json by its own clock, so new games start at exactly 0:00:00.
+    """
+    now = now or datetime.datetime.now(zoneinfo.ZoneInfo(zone))
+    path, following = os.path.join(folder, 'games.json'), os.path.join(folder, 'next.json')
+    day, tomorrow = (d.strftime('%Y-%m-%d') for d in (now, now.date() + datetime.timedelta(days=1)))
+    old, ready = read(path), read(following)
+    if old.get('day', '') < day:
+        if ready.get('day') == day:
+            os.replace(following, path)
+            old = ready
+        else:
+            old = puzzles(server, folder, day, old.get('number', 0) + 1, old, {})
+            write(path, old)
+    elif not all(game in old for game in ('where', 'who', 'more')):   # a new kind of game joins today's
+        old = puzzles(server, folder, old['day'], old['number'], old, old)
+        write(path, old)
+    if (now.hour, now.minute) >= (23, 50) and old['day'] == day and read(following).get('day') != tomorrow:
+        write(following, puzzles(server, folder, tomorrow, old['number'] + 1, old, {}))
     for image in glob.glob(os.path.join(folder, 'where-*.png')):
-        if os.path.basename(image) not in (f'where-{number}.png', f'where-{number - 1}.png'):
+        if not old['number'] - 1 <= int(os.path.basename(image)[6:-4]) <= old['number'] + 1:
             os.remove(image)

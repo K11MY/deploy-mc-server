@@ -1,7 +1,8 @@
 """The daily games: /whereisthis, /playerdle, /whodidmore and /games. The server machine makes the puzzles; this file runs the play."""
-import json, math, os, re
+import datetime, json, math, os, re, zoneinfo
 
 GUESSES, CLOSE = 5, 64
+ZONE = zoneinfo.ZoneInfo(os.environ.get('BOT_TIMEZONE', 'UTC'))
 ARROWS = ('⬆️', '↗️', '➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️')   # north first, clockwise
 BLUE, GREEN, RED, MAUVE = 0x8caaee, 0xa6d189, 0xe78284, 0xca9ee6
 MEDALS = ('🥇', '🥈', '🥉')
@@ -43,6 +44,24 @@ class Store:
         p.update(name=user.display_name, points=p['points'] + points, games=p['games'] + 1, last=number)
 
 
+def date():
+    return datetime.datetime.now(ZONE).strftime('%Y-%m-%d')
+
+
+def current(folder):
+    """Today's games. At midnight this changes to the ones prepared for the new day, whatever the server machine is doing."""
+    day = date()
+    for name in ('games.json', 'next.json'):
+        try:
+            with open(os.path.join(folder, name)) as f:
+                g = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if g.get('day', '') >= day:   # later than today only just after the time zone was changed
+            return g
+    return {}
+
+
 def judge(x, z, puzzle):
     """How far a guess is from the middle of the map, and which way to go."""
     dx, dz = puzzle['x'] - x, puzzle['z'] - z
@@ -63,11 +82,7 @@ def add(tree, status_file, state_file, safe, say):
     store = Store(state_file, say)
 
     def today():
-        try:
-            with open(os.path.join(folder, 'games.json')) as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
+        return current(folder)
 
     async def closed(interaction, text='That puzzle has ended. Run the command again for the new one.'):
         await interaction.response.send_message(text, ephemeral=True)
@@ -140,7 +155,7 @@ def add(tree, status_file, state_file, safe, say):
     async def whereisthis(interaction: discord.Interaction):
         g = today()
         if not g.get('where'):
-            return await closed(interaction, 'There is no map today. Try again tomorrow.')
+            return await closed(interaction, 'There is no map right now. Try again in a minute.' if not g else 'There is no map today. Try again tomorrow.')
         play = store.play(g['number'], interaction.user, 'where')
         await interaction.response.send_message(embed=where_card(g, play), view=where_view(g, play), file=discord.File(os.path.join(folder, g['where']['image'])), ephemeral=True)
 
@@ -206,7 +221,7 @@ def add(tree, status_file, state_file, safe, say):
     async def playerdle(interaction: discord.Interaction):
         g = today()
         if not g.get('who'):
-            return await closed(interaction, 'There is no Playerdle today. It needs at least two people who have played for 10 minutes.')
+            return await closed(interaction, 'There is no Playerdle right now. Try again in a minute.' if not g else 'There is no Playerdle today. It needs at least two people who have played for 10 minutes.')
         play = store.play(g['number'], interaction.user, 'who')
         await interaction.response.send_message(embed=who_card(g, play), view=who_view(g, play), ephemeral=True)
 
@@ -254,14 +269,14 @@ def add(tree, status_file, state_file, safe, say):
     async def whodidmore(interaction: discord.Interaction):
         g = today()
         if not g.get('more'):
-            return await closed(interaction, 'There are no questions today. It needs at least two people who have played for 10 minutes.')
+            return await closed(interaction, 'There are no questions right now. Try again in a minute.' if not g else 'There are no questions today. It needs at least two people who have played for 10 minutes.')
         play = store.play(g['number'], interaction.user, 'more')
         await interaction.response.send_message(embed=more_card(g, play), view=more_view(g, play), ephemeral=True)
 
     # ---- Leaderboard ----
     @tree.command(description='Leaderboard for the daily games')
     async def games(interaction: discord.Interaction):
-        number = today().get('number', 0)
+        number = today().get('number') or max((p['last'] for p in store.data['people'].values()), default=0)
         people = sorted((p for p in store.data['people'].values() if p.get('name')), key=lambda p: -p['points'])[:10]
         lines = []
         for i, p in enumerate(people):

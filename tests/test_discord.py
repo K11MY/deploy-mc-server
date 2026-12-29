@@ -36,6 +36,11 @@ class Interaction:
         self.public.append(text)
 
 
+@pytest.fixture(autouse=True)
+def on_puzzle_day(monkeypatch):
+    monkeypatch.setattr(games, 'date', lambda: PUZZLE['day'])
+
+
 class Client:
     """Runs commands and presses buttons as a person would."""
     def __init__(self, folder, bot):
@@ -250,6 +255,28 @@ def test_playerdle(client):
     bo = User(2, 'Bo')
     lost = client.press(client.press(client.run('playerdle', bo), 'menu', bo, pick='Bo_b'), 'Lock in Bo_b', bo)
     assert 'It was Alex' in text(lost) and client.scores()['people']['2']['points'] == 0
+
+
+def test_games_change_exactly_at_midnight(client, monkeypatch):
+    import datetime
+    from zoneinfo import ZoneInfo
+    clock = []
+
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[-1].astimezone(tz)
+    monkeypatch.undo()
+    monkeypatch.setattr(games, 'ZONE', ZoneInfo('Australia/Sydney'))
+    monkeypatch.setattr(games.datetime, 'datetime', Clock)
+    (client.folder / 'status/next.json').write_text(json.dumps(PUZZLE | {'day': '2026-12-31', 'number': 6, 'where': None}))
+    clock.append(datetime.datetime(2026, 12, 30, 12, 59, 59, 999999, datetime.UTC))
+    late = client.run('whodidmore')
+    assert '#5' in late['embed'].title
+    clock.append(datetime.datetime(2026, 12, 30, 13, 0, 0, 0, datetime.UTC))
+    assert '#6' in client.run('whodidmore')['embed'].title and 'has ended' in client.press(late, 'Alex')['content']
+    clock.append(datetime.datetime(2026, 12, 31, 13, 0, 0, 0, datetime.UTC))   # nothing was prepared: never show yesterday's
+    assert 'in a minute' in client.run('whodidmore')['content'] and 'in a minute' in client.run('playerdle')['content']
 
 
 def test_who_did_more(client):

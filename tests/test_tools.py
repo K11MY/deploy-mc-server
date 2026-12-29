@@ -56,6 +56,28 @@ def test_puzzles_are_made_once_a_day(server, tmp_path):
     assert sorted(p.name for p in tmp_path.glob('*.png')) == ['where-3.png', 'where-4.png']
 
 
+def test_tomorrow_is_ready_before_midnight(server, tmp_path):
+    import datetime
+    from zoneinfo import ZoneInfo
+    # 5 April 2026 is when Sydney's clocks go back
+    at = lambda *a: datetime.datetime(2026, 4, *a, tzinfo=ZoneInfo('Australia/Sydney'))
+    go = lambda *a: dailygames.make(str(server), str(tmp_path), '', now=at(*a))
+    load = lambda name: json.loads((tmp_path / name).read_text())
+    go(4, 23, 49)
+    today = load('games.json')
+    assert today['day'] == '2026-04-04' and not (tmp_path / 'next.json').exists()
+    go(4, 23, 50)
+    ready = load('next.json')
+    go(4, 23, 59)
+    assert load('next.json') == ready and load('games.json') == today
+    assert (ready['day'], ready['number'], len(ready['used'])) == ('2026-04-05', 2, 2)
+    assert (tmp_path / 'where-2.png').exists()
+    go(5, 0, 0)
+    assert load('games.json') == ready and not (tmp_path / 'next.json').exists()
+    go(9, 12, 0)   # the machine was off for days
+    assert (load('games.json')['day'], load('games.json')['number']) == ('2026-04-09', 3)
+
+
 def test_a_new_game_joins_todays_puzzles(server, tmp_path):
     dailygames.make(str(server), str(tmp_path), 'UTC')
     g = json.loads((tmp_path / 'games.json').read_text())
