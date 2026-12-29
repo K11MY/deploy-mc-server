@@ -34,7 +34,7 @@ server_properties:
   motd: "A Minecraft Server"
   server-port: 25565
   gamemode: survival
-  difficulty: easy
+  difficulty: hard
   max-players: 20
   view-distance: 8
   simulation-distance: 10
