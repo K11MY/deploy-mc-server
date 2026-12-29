@@ -50,7 +50,7 @@ mods:
     curseforge_project: 321117
     curseforge_file: 10395303
 
-  # Minimap and world map
+  # Minimap
   - name: xaeros-minimap
     side: both
     version: "neoforge-26.4.1-26.6.7"
@@ -61,16 +61,6 @@ mods:
     sha512: c36697685f5c0bfd0c9c29761c45870a4b8a20c95158d70bacdddb489692d0ba9c009efd25c25d44a1bdc068b86239334cadf7d9b2944c8226e4596636b25c16
     curseforge_project: 263420
     curseforge_file: 10674657
-  - name: xaeros-world-map
-    side: both
-    version: "neoforge-26.4.1-1.47.9"
-    file: "xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
-    url: "https://cdn.modrinth.com/data/NcUtCpym/versions/p8SlSDN6/xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
-    size: 1458569
-    sha1: 1fd1638c77d850b7bfd3ac8a5f8c2e0e567e36e6
-    sha512: b5401e4c0d1e114f22be53df1ace80ee30a354dd020f05635a7267e8e02d04048c9350297e822e38d5c2d9b6c55c4d9ddaff4b786f36696febf248b5cbd9f446
-    curseforge_project: 317780
-    curseforge_file: 10674651
 
   # Voice chat (needs UDP 24454)
   - name: simple-voice-chat
