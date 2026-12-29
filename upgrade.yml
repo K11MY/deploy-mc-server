@@ -17,7 +17,7 @@
     - name: Require EULA acceptance
       ansible.builtin.assert:
         that: accept_eula | bool
-        fail_msg: "Read https://aka.ms/MinecraftEULA, then run again with -e accept_eula=true"
+        fail_msg: "Read https://aka.ms/MinecraftEULA, then set accept_eula: true in vars/main.yml"
 
     - name: Look for an installed server with a world
       ansible.builtin.stat:
@@ -116,7 +116,7 @@
           ansible.builtin.fail:
             msg: >-
               The upgrade failed and the old mods, world and settings were restored; the server is running again.
-              See {{ rollback_dir }}/failed-upgrade.log, then run tools/apply-updates --undo so that vars/ matches the server.
+              See {{ rollback_dir }}/failed-upgrade.log, then run "just undo" so that vars/ matches the server.
 
     - name: Build the player packs
       ansible.builtin.import_tasks: tasks/client-pack.yml

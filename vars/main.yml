@@ -22,7 +22,7 @@ service_name: minecraft-26-4-1
 java_xms: 4G
 java_xmx: 8G
 
-# Set to true (or pass -e accept_eula=true) to accept https://aka.ms/MinecraftEULA
+# Set to true to accept https://aka.ms/MinecraftEULA
 accept_eula: false
 
 # ---- Backups: the server stops briefly while its files are copied ----

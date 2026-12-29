@@ -3,7 +3,7 @@
 - name: Require EULA acceptance
   ansible.builtin.assert:
     that: accept_eula | bool
-    fail_msg: "Read https://aka.ms/MinecraftEULA, then run again with -e accept_eula=true"
+    fail_msg: "Read https://aka.ms/MinecraftEULA, then set accept_eula: true in vars/main.yml"
   tags: [system, files, service]
 
 # ---- Java and user ----

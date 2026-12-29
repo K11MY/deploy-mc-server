@@ -104,7 +104,7 @@ if done:
     m.save_previous()
     m.write(m.MODS, text)
     m.write(m.MAIN, main_text)
-    print('Updated:\n' + '\n'.join(done) + '\nNext: ansible-playbook upgrade.yml -e accept_eula=true')
+    print('Updated:\n' + '\n'.join(done) + '\nNext: review with "git diff", then run "just upgrade"')
 else:
     print('No updates applied')
 if skipped:

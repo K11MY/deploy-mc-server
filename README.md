@@ -6,6 +6,7 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 |---|---|
 | `vars/main.yml` | Versions, memory, backup time, server settings |
 | `vars/mods.yml` | Pinned mods with checksums |
+| `justfile` | Short commands for everything below |
 | `site.yml` | Install, or apply a settings change |
 | `upgrade.yml` | Back up, upgrade, and roll back if the server does not start |
 | `tools/check-updates` | List newer mod and NeoForge builds; changes nothing |
@@ -13,25 +14,28 @@ Ansible playbooks that install, back up and upgrade the server, and build the mo
 
 ## Install
 
-    apt install ansible-core
-    ansible-playbook site.yml -e accept_eula=true
+Read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you accept it, set `accept_eula: true` in `vars/main.yml`, then:
 
-`accept_eula=true` means you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
+    apt install just
+    just setup
+    just install
+
 Voice chat also needs UDP 24454 open in the firewall. The player packs are written to `../client-pack`.
+Run `just` to list every command.
 
 ## Update mods
 
-    tools/check-updates
-    tools/apply-updates jade spark      # or --all, and/or --neoforge
-    git diff                            # review
-    ansible-playbook upgrade.yml -e accept_eula=true
-    git commit -am "Update mods"
+    just check
+    just update jade spark      # or --all, and/or --neoforge
+    git diff                    # review
+    just upgrade
+    git commit -am "Update mods" && git push
 
-If the upgrade rolls back, run `tools/apply-updates --undo`. Send players the new pack when a mod they use changed.
+If the upgrade rolls back, run `just undo`. Send players the new pack when a mod they use changed.
 
 A mod pinned to a release is only moved to newer releases; one pinned to a beta can also move to newer betas.
 A new Minecraft version is not handled here: test it as a separate install with a copy of the world.
 
 ## Logs
 
-    journalctl -u minecraft-26-4-1 -f
+    just logs
