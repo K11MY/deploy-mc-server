@@ -48,6 +48,7 @@ server_properties:
   spawn-protection: 16
   white-list: "true"
   online-mode: "true"
+  function-permission-level: 3   # lets the Sleep mod use the tick command
   level-name: world
   level-seed: ""
 
