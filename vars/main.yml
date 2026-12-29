@@ -69,6 +69,6 @@ client_mods: "{{ mods | selectattr('side', 'in', ['both', 'client']) | list }}"
 bundled_mods: "{{ client_mods | selectattr('source', 'defined') | selectattr('source', 'equalto', 'curseforge') | list }}"
 neoforge_args: "libraries/net/neoforged/neoforge/{{ neoforge_version }}/unix_args.txt"
 # Named after its contents, so changing them builds a new image
-bot_image: "localhost/minecraft-bot:{{ (lookup('file', playbook_dir ~ '/bot/Dockerfile') ~ lookup('file', playbook_dir ~ '/bot/requirements.txt') ~ lookup('file', playbook_dir ~ '/bot/bot.py') ~ lookup('file', playbook_dir ~ '/bot/slash.py')) | hash('sha256') | truncate(12, true, '') }}"
+bot_image: "localhost/minecraft-bot:{{ (lookup('file', playbook_dir ~ '/bot/Dockerfile') ~ lookup('file', playbook_dir ~ '/bot/requirements.txt') ~ lookup('file', playbook_dir ~ '/bot/bot.py') ~ lookup('file', playbook_dir ~ '/bot/slash.py') ~ lookup('file', playbook_dir ~ '/bot/games.py')) | hash('sha256') | truncate(12, true, '') }}"
 systemd_dir: /etc/systemd/system
 sbin_dir: /usr/local/sbin

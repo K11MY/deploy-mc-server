@@ -16,8 +16,9 @@ TOP = {   # key in the statistics: (choice shown in Discord, how to print the va
 }
 
 
-def build(state, status_file, safe, length, say):
+def build(state, status_file, state_file, safe, length, say):
     import discord
+    import games
     from discord import app_commands
     client = discord.Client(intents=discord.Intents(guilds=True), allowed_mentions=discord.AllowedMentions.none())
     tree = app_commands.CommandTree(client)
@@ -133,6 +134,8 @@ def build(state, status_file, safe, length, say):
         for key, (label, show) in TOP.items():
             e.add_field(name=label.split(' ', 1)[1].capitalize(), value=show(p[key]))
         await interaction.response.send_message(embed=e)
+
+    games.add(tree, status_file, os.path.join(os.path.dirname(state_file), 'games.json'), safe, say)
 
     @tree.error
     async def failed(interaction, error):

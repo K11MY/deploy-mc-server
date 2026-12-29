@@ -299,6 +299,25 @@ def length(seconds):
     return f'{h}h {m}m' if h else f'{m}m'
 
 
+def games_today():
+    """One recap line about the daily games, if anyone played."""
+    try:
+        with open(os.path.join(os.path.dirname(STATUS), 'games.json')) as f:
+            number = json.load(f)['number']
+        with open(os.path.join(os.path.dirname(STATE), 'games.json')) as f:
+            played_games = json.load(f)
+    except (OSError, ValueError, KeyError):
+        return None
+    scores = []
+    for user, plays in played_games['days'].get(str(number), {}).items():
+        done = [p['points'] for p in plays.values() if p['points'] is not None]
+        if done:
+            scores.append((sum(done), played_games['people'][user]['name']))
+    if not scores:
+        return None
+    return '🎮 Daily games: ' + ', '.join(f'**{safe(name)}** {n}' for n, name in sorted(scores, reverse=True)[:10]) + '. Still time for `/whereisthis` and `/playerdle`!'
+
+
 def recap(force=False):
     now = datetime.datetime.now(ZONE)
     if not force:
@@ -314,7 +333,8 @@ def recap(force=False):
         state['online'][name] = time.time()
     d = today()
     state['day'] = {}
-    if not d['played'] and not d['deaths']:
+    games = games_today()
+    if not d['played'] and not d['deaths'] and not games:
         return
     lines = ['🌄 **Today on the server**']
     for name, seconds in sorted(d['played'].items(), key=lambda x: -x[1])[:10]:
@@ -324,6 +344,8 @@ def recap(force=False):
     if d['deaths']:
         who, how = random.choice(d['deaths']).split(' ', 1)
         lines.append(f'🪦 Death of the day: **{safe(who)}** {safe(how)}')
+    if games:
+        lines.append(games)
     post('\n'.join(lines))
 
 
@@ -337,7 +359,7 @@ def main():
     threading.Thread(target=sender, daemon=True).start()
     if token := env('DISCORD_BOT_TOKEN', '').strip():
         import slash
-        threading.Thread(target=slash.run, args=(token, state, STATUS, safe, length, say), daemon=True).start()
+        threading.Thread(target=slash.run, args=(token, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
         for work in (read_log, goodbyes, read_status, recap):
             try:

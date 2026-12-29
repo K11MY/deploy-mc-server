@@ -68,6 +68,9 @@ It runs in a Podman container and can only read the server's log and a status fi
 For slash commands (`/status`, `/who`, `/playtime`, `/deaths`, `/achievements`, `/player`, `/top`), create an application in the
 [Discord Developer Portal](https://discord.com/developers/applications), copy its bot token, run `just discord-bot` and open the link it prints.
 
+`/whereisthis` and `/playerdle` are daily games made from the real world and player statistics by `tools/dailygames.py`, at midnight in
+`bot_timezone`. `/games` is the leaderboard. Maps skip places where people have spent 30 minutes or more, so they do not give bases away.
+
 The container is built from `bot/Dockerfile`. The server builds its own copy with `just bot-install`; GitHub also publishes one to
 `ghcr.io/k11my/minecraft-discord-bot` whenever `bot/` changes.
 

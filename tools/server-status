@@ -5,7 +5,7 @@ With --errors, also lists errors and crash reports from the last 24 hours.
 With --json FILE, writes the readings to a file for the Discord bot instead.
 """
 import collections, json, os, re, shutil, sys, time
-import playerstats
+import dailygames, playerstats
 from theme import ansi
 from serverlib import HARMLESS, ago, backups, base, main, ping, run, show, unit
 
@@ -70,6 +70,7 @@ def write_json(path):
         json.dump(out, f)
     os.chmod(path + '.new', 0o644)
     os.replace(path + '.new', path)
+    dailygames.make(os.path.join(base, 'server'), os.path.dirname(path), main.get('bot_timezone', 'UTC'))
 
 
 if '--json' in sys.argv[1:-1]:

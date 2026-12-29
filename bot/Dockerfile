@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ig
 
 # Made first, because Docker would otherwise give the folder the files' permissions too
 WORKDIR /app
-COPY --chmod=644 bot.py slash.py /app/
+COPY --chmod=644 bot.py slash.py games.py /app/
 
 # Mounts: /logs (the server's logs, read-only), /status (status.json, read-only), /state (writable by this user)
 USER 10001:10001
