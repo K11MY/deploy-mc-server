@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""One-screen summary of the Minecraft server. Changes nothing; exits 1 if something needs attention."""
-import json, os, shutil, socket, subprocess, sys, time
+"""One-screen summary of the Minecraft server. Changes nothing; exits 1 if something needs attention.
+
+With --errors, also lists errors and crash reports from the last 24 hours.
+"""
+import collections, json, os, re, shutil, socket, subprocess, sys, time
 import modlib as m
 
 main, _ = m.load()
@@ -9,6 +12,8 @@ unit = main['service_name'] + '.service'
 backups = main['backup_dir'].replace('{{ base_dir }}', base)
 port = main['server_properties']['server-port']
 problems = []
+# Errors that are known to do no harm: they are shown, but don't count as a problem.
+HARMLESS = ('Failed to load function sleep:app/tick_sprint_stop_command',)
 
 
 def run(*cmd):
@@ -92,5 +97,28 @@ for label, path in (('Disk /', '/'), ('Disk MC', base)):
     d = shutil.disk_usage(path)
     pct = 100 * d.used / (d.used + d.free)
     row(label, f'{pct:.0f}% full, {d.free / 2**30:.1f} GB free', pct >= 90 or d.free < 2**30)
+
+if '--errors' in sys.argv[1:]:
+    seen = collections.Counter()
+    for line in run('journalctl', '-q', '-o', 'cat', '-u', unit, '--since', '24 hours ago').splitlines():
+        hit = re.match(r'(?:\[[^]]*\] )?\[[^]]*/(ERROR|FATAL)\] (.*)', line)
+        if hit:
+            seen[hit[1] + ' ' + hit[2]] += 1
+    folder = os.path.join(base, 'server', 'crash-reports')
+    crashed = [f for f in sorted(os.listdir(folder)) if time.time() - os.path.getmtime(os.path.join(folder, f)) < 86400] \
+        if os.path.isdir(folder) else []
+    real = {k: n for k, n in seen.items() if not any(h in k for h in HARMLESS)}
+    print('\nLast 24 hours')
+    row('Errors', f'{sum(real.values())} ({len(real)} different)', bool(real))
+    for k, n in collections.Counter(real).most_common(15):
+        print(f'      {n}x {k[:180]}')
+    if len(real) > 15:
+        print(f'      ...and {len(real) - 15} more: see just errors')
+    if len(seen) > len(real):
+        print(f'      ({sum(seen.values()) - sum(real.values())} known harmless, not counted)')
+    row('Reports', f'{len(crashed)} crash reports', bool(crashed))
+    for f in crashed[-5:]:
+        print(f'      {os.path.join(folder, f)}')
+
 print('\nNeeds attention: ' + ', '.join(problems) if problems else '\nAll good')
 sys.exit(bool(problems))

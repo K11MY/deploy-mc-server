@@ -42,6 +42,10 @@ backup:
 status:
     @tools/server-status
 
+# Is it up, and were there any errors in the last 24 hours?
+health:
+    @tools/server-status --errors
+
 # Follow the server log
 logs:
     journalctl -u {{service}}.service -n 100 -f
