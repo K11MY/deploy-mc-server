@@ -205,6 +205,76 @@ def test_update_and_undo(pinned, monkeypatch, capsys):
     assert command(monkeypatch, apply_updates, '--undo') == 'Nothing to undo'
 
 
+@pytest.fixture
+def requested(pinned, monkeypatch):
+    """An installed server, with pretend versions of the programs that bot-update starts."""
+    from mcserver import bot_update
+    folder, _ = pinned
+    for d in ('bot/state', 'bot/status', 'server/mods', 'server/libraries/net/neoforged/neoforge/26.4.1.7-beta'):
+        (folder / d).mkdir(parents=True)
+    with open(folder / 'vars/main.yml', 'a') as f:
+        f.write('service_name: mc\n')
+    with open(folder / 'vars/mods.yml', 'a') as f:
+        f.write('  - name: create\n    side: both\n    version: "1"\n    file: "create-1.jar"\n  - name: iris\n    side: client\n    version: "1"\n    file: "iris-1.jar"\n')
+    for name in ('jade-1.jar', 'create-1.jar'):
+        (folder / 'server/mods' / name).touch()
+    (folder / 'bot/status/updates.json').write_text(json.dumps({'time': 1, 'mods': [{'name': 'jade'}, {'name': 'create'}]}))
+    did = {'calls': [], 'upgrade': 'works', 'backup': 'inactive'}
+
+    def run(*cmd, log=None):
+        name = os.path.basename(cmd[0])
+        did['calls'].append([name, *cmd[1:]])
+        if name == 'apply-updates':
+            from mcserver import apply_updates
+            return command(monkeypatch, apply_updates, *cmd[1:]), ''
+        if name == 'systemctl':
+            return 0, 'active' if cmd[1] == 'is-active' else did['backup']
+        if name == 'ansible-playbook' and did['upgrade'] != 'rolls back':
+            (folder / 'server/mods/jade-2.jar').touch()
+        return int(did['upgrade'] != 'works'), ''
+    monkeypatch.setattr(bot_update, 'run', run)
+
+    def go(request):
+        (folder / 'bot/state/update').write_text(request)
+        assert command(monkeypatch, bot_update, str(folder / 'bot')) == 0
+        assert not os.path.lexists(folder / 'bot/state/update')
+        return json.loads((folder / 'bot/status/update-result.json').read_text())
+    return folder, did, go
+
+
+@pytest.mark.parametrize(('upgrade', 'state', 'version'), [('works', 'ok', '2'), ('late step fails', 'partly', '2'), ('rolls back', 'failed', '1')])
+def test_update_requested_on_discord(requested, upgrade, state, version):
+    _, did, go = requested
+    did['upgrade'] = upgrade
+    r = go('["jade"]')
+    assert r['state'] == state and '- jade: 1 → 2' in r['text']
+    assert modlib.load()[1][0]['version'] == version   # vars/ always matches what is installed
+    assert ('put back' in r['text']) == (upgrade == 'rolls back')
+    assert ['ansible-playbook', 'upgrade.yml'] in did['calls']
+
+
+@pytest.mark.parametrize('request_text', ['["create"]', '["jade", "create"]', '["iris"]', '["unknown"]', '["--all"]', '["--undo"]', '[]', '{"jade": 1}', '[1]', 'x', ''])
+def test_requests_that_are_not_allowed_change_nothing(requested, request_text):
+    folder, did, go = requested
+    before = (folder / 'vars/mods.yml').read_text()
+    assert go(request_text)['state'] == 'refused'
+    assert (folder / 'vars/mods.yml').read_text() == before and not any(c[0] in ('apply-updates', 'ansible-playbook') for c in did['calls'])
+
+
+def test_updates_wait_for_backups_and_unfinished_changes(requested, monkeypatch):
+    from mcserver import bot_update
+    folder, did, go = requested
+    did['backup'] = 'activating'
+    assert 'backup is running' in go('["jade"]')['text']
+    did['backup'] = 'inactive'
+    (folder / 'server/mods/create-1.jar').unlink()   # as if a new Create was pinned but not installed yet
+    assert 'waiting to be installed' in go('["jade"]')['text']
+    (folder / 'secret').write_text('["jade"]')
+    (folder / 'bot/state/update').symlink_to(folder / 'secret')
+    assert command(monkeypatch, bot_update, str(folder / 'bot')) == 0
+    assert 'could not be read' in json.loads((folder / 'bot/status/update-result.json').read_text())['text'] and (folder / 'secret').exists()
+
+
 @pytest.mark.parametrize(('bad', 'why'), [(b'tampered', 'checksum'), (None, 'only accepts')])
 def test_bad_downloads_are_refused(pinned, monkeypatch, capsys, bad, why):
     from mcserver import apply_updates

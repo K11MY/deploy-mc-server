@@ -163,6 +163,20 @@ def test_private_messages_reach_only_the_owner(bot, monkeypatch, capsys):
     assert bot.send_private('x', 1) is False
 
 
+def test_update_result_is_sent_once_and_privately(bot):
+    path = bot.folder / 'status/update-result.json'
+    bot.read_update()
+    for n, (state, words) in enumerate([('ok', 'server is running'), ('refused', 'Nothing was updated'), ('partly', 'not everything'), ('failed', 'failed')]):
+        path.write_text(json.dumps({'time': 100 + n - 0.5, 'state': 'running', 'text': ''}))
+        bot.read_update()
+        path.write_text(json.dumps({'time': 100 + n, 'state': state, 'text': 'the details'}))
+        bot.read_update()
+        bot.read_update()
+        assert bot.outbox.qsize() == 1
+        said, colour, private = bot.outbox.get()
+        assert private and colour and words in said and 'the details' in said
+
+
 def test_weekly_report(bot, monkeypatch):
     import datetime
     from zoneinfo import ZoneInfo

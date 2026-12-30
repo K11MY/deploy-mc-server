@@ -49,6 +49,20 @@
         open('/logs/latest.log').read(1); assert os.getuid() == 10001; assert os.path.exists('/state/state.json')"
       changed_when: false
 
+    - name: Ask for an update that is not allowed, from inside the bot's container
+      ansible.builtin.command: >-
+        podman exec {{ service_name }}-bot python -c
+        "open('/state/update', 'w').write('[\"create\", \"../../etc\"]')"
+      changed_when: false
+
+    - name: Check that it was refused
+      ansible.builtin.command: "cat {{ bot_dir }}/status/update-result.json"
+      register: refused
+      changed_when: false
+      until: "'refused' in refused.stdout"
+      retries: 10
+      delay: 2
+
     - name: Note which run of the server this is
       ansible.builtin.command: "systemctl show -p InvocationID --value {{ service_name }}.service"
       register: before

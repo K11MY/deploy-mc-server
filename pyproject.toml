@@ -12,6 +12,7 @@ server-dashboard = "mcserver.dashboard:cli"
 check-updates = "mcserver.check_updates:cli"
 apply-updates = "mcserver.apply_updates:cli"
 set-timezone = "mcserver.timezone:cli"
+bot-update = "mcserver.bot_update:cli"
 
 [dependency-groups]
 # What the bot's container installs; it does not need the tools above

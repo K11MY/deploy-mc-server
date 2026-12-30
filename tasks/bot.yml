@@ -83,7 +83,7 @@
     label: "{{ item.src }}"
   notify: Restart the bot
 
-- name: Install the restart request watcher
+- name: Install the watchers for restart and update requests
   ansible.builtin.template:
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
@@ -94,6 +94,8 @@
     - { src: bot-restart.sh.j2, dest: "{{ sbin_dir }}/{{ service_name }}-bot-restart", mode: "0755" }
     - { src: bot-restart.service.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-restart.service", mode: "0644" }
     - { src: bot-restart.path.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-restart.path", mode: "0644" }
+    - { src: bot-update.service.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-update.service", mode: "0644" }
+    - { src: bot-update.path.j2, dest: "{{ systemd_dir }}/{{ service_name }}-bot-update.path", mode: "0644" }
   loop_control:
     label: "{{ item.src }}"
 
@@ -111,13 +113,13 @@
   when: image.rc == 1
   changed_when: true
 
-- name: Start the timers and the restart request watcher
+- name: Start the timers and the request watchers
   ansible.builtin.systemd_service:
     name: "{{ service_name }}-{{ item }}"
     state: started
     enabled: true
     daemon_reload: true
-  loop: [bot-status.timer, bot-updates.timer, bot-restart.path]
+  loop: [bot-status.timer, bot-updates.timer, bot-restart.path, bot-update.path]
 
 - name: Apply pending restarts
   ansible.builtin.meta: flush_handlers

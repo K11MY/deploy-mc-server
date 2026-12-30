@@ -8,6 +8,8 @@ since=$(systemctl show -p ActiveEnterTimestampMonotonic --value {{ service_name 
 up=$(( $(cut -d. -f1 /proc/uptime) - since / 1000000 ))
 if [ "$(systemctl show -p ActiveState --value {{ service_name }}-backup.service)" = activating ]; then
   echo "Ignored a restart request: a backup is running"
+elif [ "$(systemctl show -p ActiveState --value {{ service_name }}-bot-update.service)" = activating ]; then
+  echo "Ignored a restart request: an update is running"
 elif [ "$state" = active ] && [ "$up" -lt 120 ]; then
   echo "Ignored a restart request: the server started only $up seconds ago"
 else

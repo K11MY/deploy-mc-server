@@ -1,4 +1,4 @@
-"""Discord slash commands. They only read, except /restart: it leaves a request that the server machine acts on.
+"""Discord slash commands. They only read, except /restart and /update: they leave a request that the server machine acts on.
 
 Used by bot.py when DISCORD_BOT_TOKEN is set. "python -m mcbot.slash --check" reads a token from stdin and prints the invite link.
 """
@@ -156,6 +156,14 @@ def build(state, status_file, state_file, safe, length, say):
                 return await interaction.edit_original_response(embed=card('✅ The server is back', f'It took about {round(time.time() - asked)} seconds.', GREEN))
         await interaction.edit_original_response(embed=card('⚠️ Not back yet', 'The server has not come back within 10 minutes. Check /status.', RED))
 
+    def updating():
+        try:
+            with open(os.path.join(os.path.dirname(status_file), 'update-result.json')) as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            return False
+        return r['state'] == 'running' and time.time() - r['time'] < 3600
+
     @tree.command(description='Restart the Minecraft server (only for the bot\'s owner)')
     async def restart(interaction: discord.Interaction):
         if not await is_owner(interaction.user):
@@ -163,6 +171,8 @@ def build(state, status_file, state_file, safe, length, say):
         s = read()
         if s.get('state') == 'backup':
             return await interaction.response.send_message('A backup is running, and the server starts again after it. Try /status in a minute.', ephemeral=True)
+        if updating():
+            return await interaction.response.send_message('An update is being installed. I will send you a private message when it is done.', ephemeral=True)
         if s['up'] and s['uptime'] < 180:
             return await interaction.response.send_message('The server started only a few minutes ago.', ephemeral=True)
         people = sorted(online(), key=str.lower) if s['up'] else []
@@ -189,6 +199,74 @@ def build(state, status_file, state_file, safe, length, say):
         view.add_item(no)
         text = f'**{len(people)} online** will be disconnected: {", ".join(safe(n) for n in people)}.' if people else 'Nobody is online.'
         await interaction.response.send_message(embed=card('Restart the server?', text + ' It takes a minute or two.', YELLOW), view=view, ephemeral=True)
+
+    wish = os.path.join(os.path.dirname(state_file), 'update')
+
+    async def picked_up(interaction):
+        """The result comes as a private message from bot.py, because it can take longer than Discord lets this message change."""
+        await asyncio.sleep(60)
+        if os.path.exists(wish):
+            os.remove(wish)   # so that it cannot start hours later
+            await interaction.edit_original_response(embed=card('⚠️ No update', 'The server machine did not pick up the request.', YELLOW))
+
+    @tree.command(description='Update server-only mods (only for the bot\'s owner)')
+    async def update(interaction: discord.Interaction):
+        if not await is_owner(interaction.user):
+            return await interaction.response.send_message('Only the owner of this bot can update the server.', ephemeral=True)
+        if updating():
+            return await interaction.response.send_message('An update is already being installed. I will send you a private message when it is done.', ephemeral=True)
+        s = read()
+        if s.get('state') == 'backup':
+            return await interaction.response.send_message('A backup is running. Try again in a few minutes.', ephemeral=True)
+        try:
+            with open(os.path.join(os.path.dirname(status_file), 'updates.json')) as f:
+                u = json.load(f)
+        except (OSError, ValueError):
+            return await interaction.response.send_message('I have no list of updates yet. The server makes one every day.', ephemeral=True)
+        show = lambda m: f'- {safe(m["name"])}: {safe(m["old"])} → {safe(m["new"])}'
+        ours, theirs = ([m for m in u['mods'] if (m['side'] == 'server') == mine] for mine in (True, False))
+        lines = []
+        if theirs or u['neoforge']:
+            lines = ['\n**Players need these too,** so they cannot be installed from here:', *[show(m) for m in theirs[:15]]]
+            if len(theirs) > 15:
+                lines.append(f'- ...and {len(theirs) - 15} more')
+            if u['neoforge']:
+                lines.append(f'- NeoForge: {safe(u["neoforge"]["old"])} → {safe(u["neoforge"]["new"])}')
+        checked = f'Checked {length(max(0, time.time() - u["time"]))} ago'
+        if not ours:
+            return await interaction.response.send_message(embed=card('Nothing to update here', '\n'.join(['All server-only mods are up to date.', *lines]), GREEN, checked), ephemeral=True)
+        ours = ours[:25]   # the most Discord can list
+        view, chosen = discord.ui.View(timeout=300), [m['name'] for m in ours]
+        menu = discord.ui.Select(placeholder='Choose what to update', min_values=1, max_values=len(ours),
+                                 options=[discord.SelectOption(label=m['name'][:100], value=m['name'][:100], description=f'{m["old"]} → {m["new"]}'[:100], default=True) for m in ours])
+        yes = discord.ui.Button(label='Update now', emoji='⬆️', style=discord.ButtonStyle.danger)
+        no = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary)
+
+        async def choose(click):
+            chosen[:] = menu.values
+            await click.response.defer()
+
+        async def go(click):
+            if not await is_owner(click.user):
+                return
+            view.stop()
+            with open(wish + '.new', 'w') as f:
+                json.dump(chosen, f)
+            os.replace(wish + '.new', wish)
+            say('Update requested on Discord: ' + ', '.join(chosen))
+            await click.response.edit_message(embed=card('⬆️ Updating ' + ', '.join(chosen)[:200], 'The world is backed up first. If the new version does not start, the old one is put back.\n'
+                                                         'I will send you a private message when it is done. It can take several minutes.', YELLOW), view=None)
+            client.following = asyncio.create_task(picked_up(click))
+
+        async def cancel(click):
+            view.stop()
+            await click.response.edit_message(embed=card('Cancelled', 'Nothing was updated.'), view=None)
+        menu.callback, yes.callback, no.callback = choose, go, cancel
+        for item in (menu, yes, no):
+            view.add_item(item)
+        people = sorted(online(), key=str.lower) if s['up'] else []
+        who = f'**{len(people)} online** will be disconnected: {", ".join(safe(n) for n in people)}.' if people else 'Nobody is online.'
+        await interaction.response.send_message(embed=card('Update these mods?', '\n'.join([*[show(m) for m in ours], '', who + ' The server restarts.', *lines]), YELLOW, checked), view=view, ephemeral=True)
 
     games.add(tree, status_file, os.path.join(os.path.dirname(state_file), 'games.json'), safe, say)
 

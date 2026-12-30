@@ -407,6 +407,21 @@ def recap(force=False):
     post('\n'.join(lines))
 
 
+def read_update():
+    """Tell the owner how an update from /update ended, even if the bot was restarted meanwhile."""
+    try:
+        with open(os.path.join(os.path.dirname(STATUS), 'update-result.json')) as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        return
+    if r['state'] == 'running' or r['time'] <= state['seen'].get('update', 0):
+        return
+    state['seen']['update'] = r['time']
+    title, colour = {'ok': ('✅ **Updated, and the server is running**', GREEN), 'partly': ('⚠️ **Updated, but not everything went well**', YELLOW),
+                     'refused': ('⚠️ **Nothing was updated**', YELLOW)}.get(r['state'], ('❌ **The update failed**', RED))
+    post(f'{title}\n{r["text"]}', colour, private=True)
+
+
 # ---- Weekly report, only for the owner ----
 def new_week(s):
     state['week'] = {'since': time.time(), 'frozen': 0, 'crashed': 0, 'lag': 0, 'peak': [0, 0], 'world_gb': s.get('world_gb'),
@@ -429,7 +444,7 @@ def updates():
     if len(new) > 10:
         lines.append(f'- ...and {len(new) - 10} more')
     if new:
-        lines.append('To install: `just update` with the mod names or `--all`, then `just upgrade`.')
+        lines.append('Use /update for the ones only the server needs. For the rest: `just update` with the mod names or `--all`, then `just upgrade`.')
     if u['unchecked']:
         lines.append(f'{u["unchecked"]} could not be checked.')
     return lines
@@ -489,7 +504,7 @@ def main():
         from . import slash
         threading.Thread(target=slash.run, args=(TOKEN, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
-        for work in (read_log, goodbyes, read_status, recap, weekly):
+        for work in (read_log, goodbyes, read_status, read_update, recap, weekly):
             try:
                 work()
             except Exception as e:   # one bad reading must not stop the bot

@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for update requests from the Discord bot
+
+[Path]
+PathExists={{ bot_dir }}/state/update
+
+[Install]
+WantedBy=multi-user.target

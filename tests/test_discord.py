@@ -29,6 +29,9 @@ class Interaction:
     async def edit_message(self, **k):
         self.sent = k
 
+    async def defer(self):
+        pass
+
     async def send_modal(self, modal):
         self.sent = {'modal': modal}
 
@@ -103,7 +106,7 @@ def text(shown):
 
 def test_every_command_is_valid_for_discord(client):
     names = {c.name for c in client.tree.get_commands()}
-    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games', 'restart', 'whodidmore'}
+    assert names == {'status', 'who', 'playtime', 'deaths', 'top', 'achievements', 'player', 'whereisthis', 'playerdle', 'games', 'restart', 'whodidmore', 'update'}
     for c in client.tree.get_commands():
         assert 0 < len(c.to_dict(client.tree)['description']) <= 100
 
@@ -127,7 +130,7 @@ def test_commands_are_added_to_each_server_once(client, monkeypatch):
         await app.on_ready()
         await app.on_guild_join(SimpleNamespace(id=2))
     asyncio.run(go())
-    assert synced == [(1, 12), (2, 12)] and cleared == [[]]
+    assert synced == [(1, 13), (2, 13)] and cleared == [[]]
 
 
 def test_only_the_owner_can_restart(client, monkeypatch):
@@ -146,6 +149,50 @@ def test_only_the_owner_can_restart(client, monkeypatch):
     assert 'only a few minutes ago' in client.run('restart')['content']
     client.status(state='inactive', answers=False)
     assert 'Nobody is online' in text(client.run('restart'))
+
+
+def test_update_from_discord(client):
+    news, wish = client.folder / 'status/updates.json', client.folder / 'state/update'
+    mod = lambda name, side: {'name': name, 'side': side, 'old': '1', 'new': '2'}
+    stranger = User(2, 'K11MY')
+    assert 'Only the owner' in client.run('update', stranger)['content']
+    assert 'no list' in client.run('update')['content']
+    news.write_text(json.dumps({'time': time.time(), 'neoforge': {'old': '7', 'new': '8'}, 'mods': [mod('create', 'both')], 'unchecked': 0}))
+    k = client.run('update')
+    assert 'up to date' in text(k) and 'create: 1 → 2' in text(k) and 'NeoForge: 7 → 8' in text(k) and 'view' not in k
+    news.write_text(json.dumps({'time': time.time(), 'neoforge': None, 'mods': [mod('create', 'both'), mod('collective', 'server'), mod('spark', 'server')], 'unchecked': 0}))
+    k = client.run('update')
+    assert k['ephemeral'] and '**1 online** will be disconnected: Alex' in text(k) and text(k).index('collective') < text(k).index('Players need') < text(k).index('create')
+    client.press(k, 'Update now', stranger)
+    assert not wish.exists()
+    assert 'Nothing was updated' in text(client.press(k, 'Cancel')) and not wish.exists()
+    assert 'private message' in text(client.press(client.run('update'), 'Update now'))
+    assert json.loads(wish.read_text()) == ['collective', 'spark']
+    k = client.run('update')
+    client.press(k, 'menu', pick='spark')
+    client.press(k, 'Update now')
+    assert json.loads(wish.read_text()) == ['spark']
+    (client.folder / 'status/update-result.json').write_text(json.dumps({'time': time.time(), 'state': 'running', 'text': ''}))
+    assert 'already' in client.run('update')['content'] and 'An update' in client.run('restart')['content']
+
+
+def test_an_update_nobody_picks_up_is_withdrawn(client, monkeypatch):
+    (client.folder / 'status/updates.json').write_text(json.dumps({'time': time.time(), 'neoforge': None, 'unchecked': 0, 'mods': [{'name': 'spark', 'side': 'server', 'old': '1', 'new': '2'}]}))
+    real, edits = asyncio.sleep, []
+    monkeypatch.setattr(slash.asyncio, 'sleep', lambda s: real(0))
+
+    async def go():
+        ask, click = Interaction(User(1, 'Al')), Interaction(User(1, 'Al'))
+        await client.tree.get_command('update').callback(ask)
+
+        async def edit(embed):
+            edits.append(embed.title)
+        click.edit_original_response = edit
+        await next(c for c in ask.sent['view'].children if getattr(c, 'label', None) == 'Update now').callback(click)
+        assert (client.folder / 'state/update').exists()
+        await client.app.following
+    asyncio.run(go())
+    assert 'No update' in edits[0] and not (client.folder / 'state/update').exists()
 
 
 def test_the_owner_comes_from_discord(client):

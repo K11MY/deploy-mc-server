@@ -1,0 +1,9 @@
+[Unit]
+Description=Install the mod updates chosen on Discord for Minecraft {{ minecraft_version }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONDONTWRITEBYTECODE=1 HOME=/root LANG=C.UTF-8
+ExecStart={{ tools_venv }}/bin/bot-update {{ bot_dir }}
