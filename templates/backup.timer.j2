@@ -2,7 +2,7 @@
 Description=Daily Minecraft {{ minecraft_version }} backup
 
 [Timer]
-OnCalendar=*-*-* {{ backup_time }}
+OnCalendar=*-*-* {{ backup_time }} {{ bot_timezone }}
 
 [Install]
 WantedBy=timers.target

@@ -29,7 +29,7 @@ java_xmx: 8G
 accept_eula: true
 
 # ---- Backups: the server stops briefly while its files are copied ----
-backup_time: "10:00:00"   # server time zone (UTC)
+backup_time: "00:00:00"   # in bot_timezone, below
 backup_keep: 7
 
 # ---- Automatic restart: checked every minute ----

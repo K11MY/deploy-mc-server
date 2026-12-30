@@ -190,19 +190,27 @@
     mode: "0755"
   tags: service
 
-- name: Install the systemd units
+- name: Install the Minecraft service
   ansible.builtin.template:
-    src: "{{ item.src }}"
-    dest: "{{ systemd_dir }}/{{ item.dest }}"
+    src: minecraft.service.j2
+    dest: "{{ systemd_dir }}/{{ service_name }}.service"
     owner: root
     group: root
     mode: "0644"
-  loop:
-    - { src: minecraft.service.j2, dest: "{{ service_name }}.service" }
-    - { src: backup.service.j2, dest: "{{ service_name }}-backup.service" }
-    - { src: backup.timer.j2, dest: "{{ service_name }}-backup.timer" }
   notify: Restart Minecraft
   tags: service
+
+# Changing the backup needs no server restart. Tagged bot as well, because it follows bot_timezone.
+- name: Install the daily backup
+  ansible.builtin.template:
+    src: "backup.{{ item }}.j2"
+    dest: "{{ systemd_dir }}/{{ service_name }}-backup.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  notify: Reload the backup timer
+  tags: [service, bot]
 
 # Separate from the units above, because changing these needs no server restart.
 - name: Install the automatic restart check
