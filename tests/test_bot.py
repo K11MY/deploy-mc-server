@@ -88,6 +88,7 @@ def status(bot, minutes=0, **k):
 @pytest.mark.parametrize(('bad', 'minutes', 'words'), [
     ({'answers': False}, 5, 'not answering'), ({'state': 'failed', 'answers': False}, 2, 'has crashed'), ({'state': 'inactive', 'answers': False}, 8, 'switched off'),
     ({'backup': {'age': 99999, 'result': 'success'}}, 14, 'backup'), ({'backup': None}, 14, 'backup'), ({'watchdog_on': False}, 18, 'restart check'),
+    ({'free_memory_gb': 0.4}, 8, 'out of memory'), ({'voice': False}, 5, 'Voice chat'), ({'reboot_needed': True}, 1, 'reboot'),
     ({'disks': [{'name': 'The disk', 'percent': 95, 'free_gb': 3}]}, 8, 'almost full'), ({'disks': [{'name': 'The disk', 'percent': 50, 'free_gb': 0.5}]}, 8, 'almost full')])
 def test_alerts_come_once_and_clear_once(bot, bad, minutes, words):
     assert status(bot) == []
@@ -117,7 +118,7 @@ def test_restarts_reports_lag_and_silence(bot):
 @pytest.mark.parametrize(('bad', 'private'), [
     ({'answers': False}, False), ({'state': 'failed', 'answers': False}, False), ({'state': 'inactive', 'answers': False}, False),
     ({'watchdog_restarts': 1}, False), ({'crash_restarts': 1}, False), ({'crash_report': 'crash-1.txt'}, True), ({'lag': 9}, True), ({'backup': None}, True),
-    ({'watchdog_on': False}, True), ({'disks': [{'name': 'The disk', 'percent': 95, 'free_gb': 3}]}, True)])
+    ({'watchdog_on': False}, True), ({'free_memory_gb': 0.4}, True), ({'voice': False}, True), ({'reboot_needed': True}, True), ({'disks': [{'name': 'The disk', 'percent': 95, 'free_gb': 3}]}, True)])
 def test_the_chat_only_hears_about_the_server_itself(bot, bad, private):
     def went():
         return {bot.outbox.get()[2] for _ in range(bot.outbox.qsize())}
@@ -160,6 +161,45 @@ def test_private_messages_reach_only_the_owner(bot, monkeypatch, capsys):
     monkeypatch.setattr(bot, 'owner', {})
     monkeypatch.setattr(bot, 'call', lambda *a, **k: None)
     assert bot.send_private('x', 1) is False
+
+
+def test_weekly_report(bot, monkeypatch):
+    import datetime
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(bot, 'ZONE', ZoneInfo('Australia/Sydney'))
+    at = lambda *a: datetime.datetime(2026, 12, *a, tzinfo=ZoneInfo('Australia/Sydney')).timestamp()
+    person = lambda played, deaths: {'played': played, 'deaths': deaths}
+
+    def go(when, **k):
+        bot.clock[0] = when
+        (bot.folder / 'status/status.json').write_text(json.dumps(GOOD | {'world_gb': 1.0} | k | {'time': when}))
+        bot.read_status()
+        bot.weekly()
+        out = [bot.outbox.get() for _ in range(bot.outbox.qsize())]
+        return [t for t, _, private in out if private and 'weekly report' in t]
+    # The first look only takes note; 20 December 2026 is a Sunday
+    assert go(at(16, 12), people={'Alex': person(5000, 3), 'Cy': person(100, 0)}) == []
+    assert go(at(19, 20, 30), players=3, lag=2, crash_restarts=1, people={'Alex': person(6000, 3)}) == []
+    assert go(at(20, 20, 59), lag=2, crash_restarts=1) == []
+    (bot.folder / 'status/updates.json').write_text(json.dumps({'time': at(20, 3), 'neoforge': None, 'unchecked': 1, 'mods': [
+        {'name': 'collective', 'side': 'server', 'old': '1', 'new': '2'}, {'name': 'jade', 'side': 'both', 'old': '3', 'new': '4'}]}))
+    end = {'lag': 2, 'crash_restarts': 1, 'world_gb': 1.5, 'people': {'Alex': person(12200, 5), 'Cy': person(100, 0), 'Bo_b': person(600, 1)}}
+    text, = go(at(20, 21), **end)
+    for part in ('since Wednesday 16 December', 'crash restarts: 1, lag warnings: 2', r'**2 played:** Alex 2h 0m (2 deaths), Bo\_b 10m (1 death)', '3 online on Saturday at 20:30',
+                 '1.50 GB, 512 MB bigger', '50 GB on the disk', 'Last backup: 1m ago, worked', '2 updates available', '- collective: 1 → 2\n', 'jade: 3 → 4 (players need it too)', '1 could not'):
+        assert part in text, (part, text)
+    assert go(at(20, 21, 1), **end) == []   # once
+    # Off for the whole evening a week later: the report comes when it is back, and old update news is not used
+    text, = go(at(28, 9), **end)
+    assert 'since Sunday 20 December' in text and 'No crashes' in text and 'Nobody played' in text and 'could not check for mod updates' in text and 'bigger' not in text
+    assert go(at(28, 9, 1), **end) == []
+
+
+def test_a_long_list_of_updates_fits(bot):
+    mods = [{'name': f'a-rather-long-mod-name-{n}', 'side': 'both', 'old': '26.4.1-9.8-fabric+forge+neo', 'new': '26.4.1-9.11-fabric+forge+neo'} for n in range(32)]
+    (bot.folder / 'status/updates.json').write_text(json.dumps({'time': bot.clock[0], 'mods': mods, 'neoforge': {'old': '1', 'new': '2'}, 'unchecked': 0}))
+    text = '\n'.join(bot.updates())
+    assert '33 updates' in text and 'and 23 more' in text and 'just upgrade' in text and len(text) < 1500
 
 
 def test_recap(bot):

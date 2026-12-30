@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for newer mods, for the Discord bot's weekly report
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ tools_venv }}/bin/check-updates --json {{ bot_dir }}/status/updates.json

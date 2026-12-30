@@ -58,6 +58,7 @@ bot_uid: "10001"
 bot_posts: [joins, deaths]    # game events to post; can also have achievements
 bot_timezone: Australia/Sydney          # change with: just timezone AEDT
 bot_recap_time: "21:00"    # daily summary, in that time zone
+bot_weekly_day: Sunday     # private report for the bot's owner, at the same time
 container_dir: /home/Minecraft/containers
 
 # ---- Colours of just ui, status and health: mocha or frappe ----

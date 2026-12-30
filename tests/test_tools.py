@@ -1,4 +1,4 @@
-import hashlib, io, json, os, pty, select, shutil, struct, subprocess, sys, time, zipfile, zlib
+import collections, hashlib, io, json, os, pty, select, shutil, struct, subprocess, sys, time, zipfile, zlib
 import pytest
 from conftest import ROOT, make_chunk, terrain, write_region
 from mcserver import dailygames, modlib, playerstats, theme, worldmap
@@ -195,6 +195,9 @@ def test_update_and_undo(pinned, monkeypatch, capsys):
     assert command(monkeypatch, check_updates) == 0
     out = capsys.readouterr().out
     assert '1 -> 2 [release' in out and '26.4.1.7-beta -> 26.4.1.10-beta' in out   # a beta is not offered for a release
+    assert command(monkeypatch, check_updates, '--json', str(folder / 'updates.json')) == 0
+    news = json.loads((folder / 'updates.json').read_text())
+    assert [(u['name'], u['old'], u['new']) for u in news['mods']] == [('jade', '1', '2')] and news['neoforge']['new'] == '26.4.1.10-beta' and not news['unchecked']
     assert command(monkeypatch, apply_updates, 'jade', '--neoforge') == 0
     assert 'version: "2"' in (folder / 'vars/mods.yml').read_text() and '26.4.1.10-beta' in (folder / 'vars/main.yml').read_text()
     assert command(monkeypatch, apply_updates, '--undo') == 0
@@ -281,10 +284,22 @@ def test_status_text_and_json(machine):
     r = subprocess.run([sys.executable, '-m', 'mcserver.status', '--json', str(folder / 'out/status.json')], env=env, capture_output=True, text=True, check=False)
     assert r.returncode == 0 and not r.stderr, r.stderr
     s = json.loads((folder / 'out/status.json').read_text())
-    assert s['state'] == 'active' and s['answers'] is False and s['lag'] == 1 and 'Alex' in s['people'] and (folder / 'out/games.json').exists()
+    assert s['state'] == 'active' and s['answers'] is False and s['lag'] == 1 and s['voice'] is None and s['free_memory_gb'] > 0 and 'Alex' in s['people'] and (folder / 'out/games.json').exists()
     (folder / 'stopped').touch()
     subprocess.run([sys.executable, '-m', 'mcserver.status', '--json', str(folder / 'out/status.json')], env=env, check=True)
     assert json.loads((folder / 'out/status.json').read_text())['state'] == 'inactive'
+
+
+last_output = collections.deque(maxlen=20)
+
+
+def read_screen(fd):
+    """If the dashboard has stopped, show what it printed last: that has the reason."""
+    try:
+        last_output.append(os.read(fd, 65536))
+    except OSError:
+        pytest.fail('The dashboard stopped: ' + b''.join(last_output)[-2500:].decode(errors='replace'))
+    return last_output[-1]
 
 
 @pytest.mark.parametrize('size', [(24, 80), (40, 150)])
@@ -304,7 +319,7 @@ def test_dashboard(machine, size):
         while words not in '\n'.join(screen.display):
             assert time.time() < end, '\n'.join(screen.display)
             if select.select([fd], [], [], 0.1)[0]:
-                stream.feed(os.read(fd, 65536))
+                stream.feed(read_screen(fd))
     until('joined the game')
     until('Something broke')
     for key, words in (('f', 'log: problems'), ('t', 'Frappe'), ('q', '')):
@@ -330,7 +345,7 @@ def test_dashboard_asks_before_acting(machine):
         end = time.time() + wait
         while time.time() < end:
             if select.select([fd], [], [], 0.1)[0]:
-                os.read(fd, 65536)
+                read_screen(fd)
     press(b'', 2)
     press(b'r')
     press(b'n')

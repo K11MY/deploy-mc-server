@@ -25,6 +25,32 @@ def row(label, text, bad=False, warn=False):
 
 
 
+def voice_chat():
+    """Whether voice chat is listening on its port, or None if it is not installed."""
+    try:
+        with open(os.path.join(base, 'server/config/voicechat/voicechat-server.properties')) as f:
+            port = int(re.search(r'^port=(-?\d+)', f.read(), re.M)[1])
+    except (OSError, TypeError, ValueError):
+        return None
+    port = port if port > 0 else main['server_properties']['server-port']   # -1 means the game's own port
+    return any(line.split()[3].endswith(f':{port}') for line in run('ss', '-lnuH').splitlines())
+
+
+def machine():
+    out = {'reboot_needed': os.path.exists('/run/reboot-required')}
+    with open('/proc/meminfo') as f:
+        out['free_memory_gb'] = int(re.search(r'MemAvailable:\s+(\d+)', f.read())[1]) / 2**20
+    size = 0
+    for folder, _, files in os.walk(os.path.join(base, 'server/world')):
+        for name in files:
+            try:
+                size += os.path.getsize(os.path.join(folder, name))
+            except OSError:   # the game replaces files while it saves
+                pass
+    out['world_gb'] = size / 2**30
+    return out
+
+
 def write_json(path):
     s = show(unit, 'ActiveState', 'NRestarts', 'InvocationID', 'ActiveEnterTimestampMonotonic', 'MemoryCurrent')
     state = s.get('ActiveState', 'unknown')
@@ -53,6 +79,8 @@ def write_json(path):
         d = shutil.disk_usage(folder)
         out['disks'].append({'name': name, 'percent': 100 * d.used / (d.used + d.free), 'free_gb': d.free / 2**30})
     out['memory_gb'] = int(s['MemoryCurrent']) / 2**30 if s.get('MemoryCurrent', '').isdigit() else 0
+    out['voice'] = voice_chat() if out['answers'] else None
+    out.update(machine())
     out['version'] = f'{main["minecraft_version"]}, NeoForge {main["neoforge_version"]}'
     try:
         with open(path) as f:

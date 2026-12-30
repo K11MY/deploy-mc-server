@@ -16,10 +16,12 @@ owner = {}
 LOG, STATUS, STATE = env('BOT_LOG', '/logs/latest.log'), env('BOT_STATUS', '/status/status.json'), env('BOT_STATE', '/state/state.json')
 ZONE = zoneinfo.ZoneInfo(env('BOT_TIMEZONE', 'UTC'))
 RECAP = env('BOT_RECAP_TIME', '21:00')
+WEEKLY = env('BOT_WEEKLY_DAY', 'Sunday')   # the private weekly report comes at the recap time on this day
+DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 POSTS = set(env('BOT_POSTS', 'joins,deaths').replace(' ', '').split(','))   # which game events to post
 SPEED = float(env('BOT_TEST_SPEED', '1'))   # tests run the clock faster
 TICK, LEAVE_HOLD, MINUTE = 5 / SPEED, 120 / SPEED, 60 / SPEED
-RED, YELLOW, GREEN = 0xe78284, 0xe5c890, 0xa6d189
+RED, YELLOW, GREEN, BLUE = 0xe78284, 0xe5c890, 0xa6d189, 0x8caaee
 LIMIT = 1900   # Discord refuses messages over 2000 characters
 
 EVENT = re.compile(r'^\[[^\]]+\] \[Server thread/INFO\] \[[^\]]*MinecraftServer/?\]: (?:System chat: )?(.*)$')
@@ -151,7 +153,7 @@ def save():
 
 
 state = load()
-for key, empty in (('players', []), ('online', {}), ('since', {}), ('deaths', {}), ('day', {}), ('alerts', {}), ('seen', {})):
+for key, empty in (('players', []), ('online', {}), ('since', {}), ('deaths', {}), ('day', {}), ('week', {}), ('alerts', {}), ('seen', {})):
     state.setdefault(key, empty)
 
 
@@ -295,6 +297,7 @@ def rises(key, value):
 
 
 lag_times = collections.deque(maxlen=200)
+latest = {}
 
 
 def read_status():
@@ -308,25 +311,41 @@ def read_status():
     if time.time() - s['time'] > 5 * MINUTE:
         return
     state['seen']['deaths'] = {n: p['deaths'] for n, p in s.get('people', {}).items()}   # the game's own count, from before this bot existed
+    latest.clear()
+    latest.update(s)
+    if 'since' not in state['week']:
+        new_week(s)
+    week = state['week']
+    if s['players'] > week['peak'][0]:
+        week['peak'] = [s['players'], time.time()]
     up = s['state'] == 'active'
     check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** It should restart by itself within a few minutes.',
           'The server is answering again.')
     check('failed', s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
     check('off', s['state'] == 'inactive', 5, '💤 **The server is switched off.**', 'The server is back on.', YELLOW)
-    if rises('watchdog', s['watchdog_restarts']):
+    frozen, crashed, lag = rises('watchdog', s['watchdog_restarts']), rises('crashes', s['crash_restarts']), rises('lag', s['lag'])
+    for key, n in (('frozen', frozen), ('crashed', crashed), ('lag', lag)):
+        week[key] += n
+    if frozen:
         post('🔄 **The server was restarted automatically** because it had stopped answering.', YELLOW)
-    if rises('crashes', s['crash_restarts']):
+    if crashed:
         post('💥 **The server crashed and was restarted automatically.**', RED)
     if s['crash_report'] and s['crash_report'] != state['seen'].get('report', s['crash_report']):
         post(f'📄 New crash report: `{re.sub(r"[^\w.-]", "", s["crash_report"])}`', RED, private=True)
     state['seen']['report'] = s['crash_report']
-    lag_times.extend([time.time()] * min(50, rises('lag', s['lag'])))
+    lag_times.extend([time.time()] * min(50, lag))
     recent = sum(time.time() - t < 10 * MINUTE for t in lag_times)
     check('lag', recent >= 5, 0, f'🐌 **The server is lagging:** {recent} warnings in 10 minutes.', 'The lag has cleared.', YELLOW)
     b = s['backup']
     check('backup', not b or b['age'] > 26 * 3600 or b['result'] != 'success', 10,
           '💾 **The last backup failed or is too old.** Run `just backups` to check.', 'Backups are working again.')
     check('watchdog', not s['watchdog_on'], 15, '⚠️ **The automatic restart check is off.**', 'The automatic restart check is on again.', YELLOW)
+    check('memory', s.get('free_memory_gb', 99) < 0.75, 5, f'🧠 **The machine is almost out of memory:** {s.get("free_memory_gb", 0):.1f} GB free. Restarting the server when nobody is playing frees it.',
+          'There is enough memory again.')
+    if up and s['answers']:   # says nothing while the server is off or starting
+        check('voice', s.get('voice') is False, 3, '🔇 **Voice chat has stopped,** but the game still works. Restarting the server should bring it back.', 'Voice chat is working again.', YELLOW)
+    check('reboot', bool(s.get('reboot_needed')), 0, '🔁 **Security updates are waiting for a reboot of the machine.** When nobody is playing, run `sudo reboot`. Everything starts again by itself.',
+          'The machine has rebooted and the updates are active.', YELLOW)
     for d in s['disks']:
         check('disk ' + d['name'], d['percent'] >= 90 or d['free_gb'] < 1, 5, f'💽 **{d["name"]} is almost full:** {d["percent"]:.0f}% used, {d["free_gb"]:.1f} GB free.',
               f'{d["name"]} has enough space again.', YELLOW)
@@ -388,6 +407,74 @@ def recap(force=False):
     post('\n'.join(lines))
 
 
+# ---- Weekly report, only for the owner ----
+def new_week(s):
+    state['week'] = {'since': time.time(), 'frozen': 0, 'crashed': 0, 'lag': 0, 'peak': [0, 0], 'world_gb': s.get('world_gb'),
+                     'people': {n: [p['played'], p['deaths']] for n, p in s.get('people', {}).items()}}
+
+
+def updates():
+    """Lines about newer mods, from the file the server machine writes every day."""
+    try:
+        with open(os.path.join(os.path.dirname(STATUS), 'updates.json')) as f:
+            u = json.load(f)
+    except (OSError, ValueError):
+        u = {'time': 0}
+    if time.time() - u['time'] > 3 * 86400:
+        return ['🔧 I could not check for mod updates this week. Try `just check`.']
+    new = [f'- {safe(m["name"])}: {safe(m["old"])} → {safe(m["new"])}' + ('' if m['side'] == 'server' else ' (players need it too)') for m in u['mods']]
+    if u['neoforge']:
+        new.append(f'- NeoForge: {safe(u["neoforge"]["old"])} → {safe(u["neoforge"]["new"])} (players need it too)')
+    lines = [f'🔧 **{len(new)} update{"s" * (len(new) != 1)} available**', *new[:10]] if new else ['🔧 All mods and NeoForge are up to date.']
+    if len(new) > 10:
+        lines.append(f'- ...and {len(new) - 10} more')
+    if new:
+        lines.append('To install: `just update` with the mod names or `--all`, then `just upgrade`.')
+    if u['unchecked']:
+        lines.append(f'{u["unchecked"]} could not be checked.')
+    return lines
+
+
+def report(s):
+    w, zone = state['week'], lambda t: datetime.datetime.fromtimestamp(t, ZONE)
+    lines = [f'📋 **Your weekly report** (since {zone(w["since"]):%A %-d %B})']
+    trouble = [f'{what}: {n}' for n, what in ((w['crashed'], 'crash restarts'), (w['frozen'], 'restarts after freezing'), (w['lag'], 'lag warnings')) if n]
+    lines.append('⚠️ ' + ', '.join(trouble) if trouble else '✅ No crashes, freezes or lag warnings')
+    people = []
+    for name, p in s.get('people', {}).items():
+        played, deaths = w['people'].get(name, [0, 0])
+        if p['played'] - played >= 60:
+            people.append((p['played'] - played, p['deaths'] - deaths, name))
+    people.sort(reverse=True)
+    if people:
+        lines.append(f'👥 **{len(people)} played:** ' + ', '.join(f'{safe(n)} {length(t)} ({d} death{"s" * (d != 1)})' for t, d, n in people[:10]))
+    else:
+        lines.append('👥 Nobody played')
+    if w['peak'][0]:
+        lines.append(f'📈 Busiest: {w["peak"][0]} online on {zone(w["peak"][1]):%A at %H:%M}')
+    if s.get('world_gb') is not None:
+        grown = s['world_gb'] - w['world_gb'] if w['world_gb'] is not None else 0
+        lines.append(f'🗺️ The world is {s["world_gb"]:.2f} GB' + (f', {grown * 1024:.0f} MB bigger' if grown * 1024 >= 1 else ''))
+    lines.append('💽 Free space: ' + ', '.join(f'{d["free_gb"]:.0f} GB on {d["name"][0].lower() + d["name"][1:]}' for d in s['disks']))
+    b = s['backup']
+    lines.append(f'💾 Last backup: {length(b["age"])} ago, ' + ('worked' if b['result'] == 'success' else '**failed**') if b else '💾 **There are no backups**')
+    if s.get('reboot_needed'):
+        lines.append('🔁 Security updates are waiting for a reboot')
+    return '\n'.join(lines + updates())
+
+
+def weekly():
+    now = datetime.datetime.fromtimestamp(time.time(), ZONE)
+    hour, minute = map(int, RECAP.split(':'))
+    due = (now - datetime.timedelta(days=(now.weekday() - DAYS.index(WEEKLY)) % 7)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if due > now:
+        due -= datetime.timedelta(days=7)
+    # If the machine was off at that moment, the report comes when it is back
+    if latest and state['week'].get('since', now.timestamp()) < due.timestamp() and time.time() - latest['time'] < 5 * MINUTE:
+        post(report(latest), BLUE, private=True)
+        new_week(latest)
+
+
 def main():
     if '--test' in sys.argv:
         ok = True
@@ -402,7 +489,7 @@ def main():
         from . import slash
         threading.Thread(target=slash.run, args=(TOKEN, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
-        for work in (read_log, goodbyes, read_status, recap):
+        for work in (read_log, goodbyes, read_status, recap, weekly):
             try:
                 work()
             except Exception as e:   # one bad reading must not stop the bot

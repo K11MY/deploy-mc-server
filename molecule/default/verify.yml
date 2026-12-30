@@ -25,7 +25,7 @@
 
     - name: Run the watchdog, a backup and the status update once
       ansible.builtin.command: "systemctl start {{ service_name }}-{{ item }}.service"
-      loop: [watchdog, backup, bot-status]
+      loop: [watchdog, backup, bot-status, bot-updates]
       changed_when: false
 
     - name: Wait for the server after its backup
@@ -40,7 +40,8 @@
     - name: Look inside the bot's container
       ansible.builtin.command: >-
         podman exec {{ service_name }}-bot python -c
-        "import json, os; s = json.load(open('/status/status.json')); assert 'version' in s;
+        "import json, os; s = json.load(open('/status/status.json')); assert 'version' in s and s['voice'] and s['free_memory_gb'] and s['world_gb'];
+        assert 'mods' in json.load(open('/status/updates.json'));
         open('/logs/latest.log').read(1); assert os.getuid() == 10001; assert os.path.exists('/state/state.json')"
       changed_when: false
 

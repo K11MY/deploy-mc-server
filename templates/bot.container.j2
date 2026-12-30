@@ -13,7 +13,7 @@ DropCapability=all
 NoNewPrivileges=true
 PodmanArgs=--memory=192m --pids-limit=64
 EnvironmentFile={{ bot_dir }}/discord.env
-Environment=BOT_POSTS={{ bot_posts | join(',') }} BOT_TIMEZONE={{ bot_timezone }} BOT_RECAP_TIME={{ bot_recap_time }}
+Environment=BOT_POSTS={{ bot_posts | join(',') }} BOT_TIMEZONE={{ bot_timezone }} BOT_RECAP_TIME={{ bot_recap_time }} BOT_WEEKLY_DAY={{ bot_weekly_day }}
 Volume={{ bot_dir }}/status:/status:ro
 Volume={{ bot_dir }}/state:/state
 Volume={{ server_dir }}/logs:/logs:ro
