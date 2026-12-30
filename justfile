@@ -54,6 +54,11 @@ status:
 health:
     @{{bin}}/server-status --errors
 
+# Run a server command: just cmd whitelist add NAME, or just cmd for an open console
+[positional-arguments]
+cmd *command:
+    @{{bin}}/server-console "$@"
+
 # Follow the server log
 logs:
     journalctl -u {{service}}.service -n 100 -f

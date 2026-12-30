@@ -425,3 +425,79 @@ def test_dashboard_asks_before_acting(machine):
     assert (folder / 'calls').read_text() == 'restart minecraft-26-4-1.service\n'
     os.write(fd, b'q')
     os.waitpid(pid, 0)
+
+
+# ---- Server console ----
+LINE = '[30Dec2026 09:51:37.624] [Server thread/{}] [net.minecraft.server.MinecraftServer/]: {}\n'
+
+
+@pytest.fixture
+def console(tmp_path, monkeypatch):
+    """A stand-in server that answers on its log, reading the pipe the way the real one does."""
+    import threading
+    from mcserver import console as c
+    monkeypatch.setattr(c, 'FIFO', str(tmp_path / 'console'))
+    monkeypatch.setattr(c, 'LOG', str(tmp_path / 'latest.log'))
+    (tmp_path / 'latest.log').write_text(LINE.format('INFO', 'old line'))
+    os.mkfifo(c.FIFO)
+    pipe = open(os.open(c.FIFO, os.O_RDWR), closefd=True)
+    c.got = []
+
+    def serve():
+        for line in pipe:
+            c.got.append(line.rstrip('\n'))
+            if line == 'end\n':
+                return
+            with open(c.LOG, 'a') as f:
+                f.write(LINE.format('INFO', f'ran {line.strip()}'))
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    yield c
+    with open(c.FIFO, 'w') as f:
+        f.write('end\n')
+    t.join(5)
+    pipe.close()
+
+
+def test_console_runs_a_command_and_shows_only_the_reply(console, capsys, monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['server-console', '/whitelist', 'add', "it's", '@a[x=1]'])
+    console.cli()
+    assert console.got == ["whitelist add it's @a[x=1]"]
+    assert capsys.readouterr().out == "09:51:37 ran whitelist add it's @a[x=1]\n"
+
+
+def test_console_asks_before_turning_the_server_off(console, capsys, monkeypatch):
+    for words in (['stop'], ['/stop'], ['minecraft:stop']):
+        monkeypatch.setattr(sys, 'argv', ['server-console', *words])
+        monkeypatch.setattr(sys, 'stdin', io.StringIO('yes\n'))   # not a person at a terminal
+        with pytest.raises(SystemExit, match='Not stopped'):
+            console.cli()
+    assert console.got == [] and not console.stops('stopsound @a')
+
+
+def test_console_refuses_more_than_one_line(console):
+    with pytest.raises(SystemExit, match='one line'):
+        console.send('list\nop Alex')
+    assert console.got == []
+
+
+def test_console_when_the_server_is_off(tmp_path, monkeypatch):
+    from mcserver import console as c
+    monkeypatch.setattr(c, 'FIFO', str(tmp_path / 'console'))
+    with pytest.raises(SystemExit, match='not running'):
+        c.send('list')
+    os.mkfifo(c.FIFO)   # left behind, with nobody reading it
+    with pytest.raises(SystemExit, match='not running'):
+        c.send('list')
+
+
+def test_console_follows_a_new_log_file(console):
+    log = console.Log()
+    with open(console.LOG, 'a') as f:
+        f.write(LINE.format('WARN', 'last\x1b[2J') + 'half')
+    assert log.lines() == ['09:51:37 WARN last[2J']
+    os.rename(console.LOG, console.LOG + '.old')
+    log.part = ''
+    with open(console.LOG, 'w') as f:
+        f.write(LINE.format('INFO', 'first'))
+    assert log.lines() == ['09:51:37 first']

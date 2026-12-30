@@ -23,6 +23,12 @@
         - "{{ service_name }}-bot.service"
       changed_when: false
 
+    - name: Type a command into the server's console
+      ansible.builtin.command: "{{ tools_venv }}/bin/server-console list"
+      register: console
+      changed_when: false
+      failed_when: "'players online' not in console.stdout"
+
     - name: Run the watchdog, a backup and the update check once
       ansible.builtin.command: "systemctl start {{ service_name }}-{{ item }}.service"
       loop: [watchdog, backup, bot-updates]

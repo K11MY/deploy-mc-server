@@ -8,7 +8,13 @@ RequiresMountsFor={{ server_dir }}
 User={{ mc_user }}
 Group={{ mc_group }}
 WorkingDirectory={{ server_dir }}
-ExecStart={{ java_bin }} @user_jvm_args.txt @{{ neoforge_args }} nogui
+# "just cmd" writes to this pipe, which is the server's console. Opened with <> so that it never reaches its end.
+RuntimeDirectory={{ service_name }}
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/rm -f /run/{{ service_name }}/console
+ExecStartPre=/usr/bin/mkfifo -m 600 /run/{{ service_name }}/console
+ExecStart=/bin/sh -c 'exec {{ java_bin }} @user_jvm_args.txt @{{ neoforge_args }} nogui <>/run/{{ service_name }}/console'
+SyslogIdentifier=java
 # Minecraft saves the world when it receives SIGTERM.
 KillSignal=SIGTERM
 TimeoutStopSec=180
