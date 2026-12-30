@@ -105,13 +105,61 @@ def test_starting_and_backups_are_silent(bot, calm):
 
 def test_restarts_reports_lag_and_silence(bot):
     status(bot)
-    assert 'watchdog restarted' in status(bot, watchdog_restarts=1)[0]
+    assert 'restarted automatically' in status(bot, watchdog_restarts=1)[0]
     assert 'crashed' in status(bot, watchdog_restarts=1, crash_restarts=1)[0]
     assert 'crash-1.txt' in status(bot, watchdog_restarts=1, crash_restarts=1, crash_report='crash-1.txt')[0]
     assert 'lagging' in status(bot, watchdog_restarts=1, crash_restarts=1, crash_report='crash-1.txt', lag=9)[0]
     bot.clock[0] += 600
     bot.read_status()
     assert any('Monitoring has stopped' in p for p in bot.posts())
+
+
+@pytest.mark.parametrize(('bad', 'private'), [
+    ({'answers': False}, False), ({'state': 'failed', 'answers': False}, False), ({'state': 'inactive', 'answers': False}, False),
+    ({'watchdog_restarts': 1}, False), ({'crash_restarts': 1}, False), ({'crash_report': 'crash-1.txt'}, True), ({'lag': 9}, True), ({'backup': None}, True),
+    ({'watchdog_on': False}, True), ({'disks': [{'name': 'The disk', 'percent': 95, 'free_gb': 3}]}, True)])
+def test_the_chat_only_hears_about_the_server_itself(bot, bad, private):
+    def went():
+        return {bot.outbox.get()[2] for _ in range(bot.outbox.qsize())}
+    for k in ({}, {'crash_report': 'crash-0.txt'}):
+        (bot.folder / 'status/status.json').write_text(json.dumps(GOOD | k | {'time': bot.clock[0]}))
+        bot.read_status()
+    went()
+    for _ in range(18):
+        bot.clock[0] += 60
+        (bot.folder / 'status/status.json').write_text(json.dumps(GOOD | {'crash_report': 'crash-0.txt'} | bad | {'time': bot.clock[0]}))
+        bot.read_status()
+    assert went() == {private}
+    for _ in range(3):
+        bot.clock[0] += 60
+        (bot.folder / 'status/status.json').write_text(json.dumps(GOOD | {'crash_report': 'crash-0.txt'} | bad | {'time': bot.clock[0]} | {k: GOOD[k] for k in bad if k in ('answers', 'state', 'backup', 'watchdog_on', 'disks')}))
+        bot.read_status()
+    assert went() <= {private}   # the all-clear goes to the same place
+
+
+def test_private_messages_reach_only_the_owner(bot, monkeypatch, capsys):
+    asked = []
+
+    def call(url, body=None, token=None):
+        asked.append((url, token))
+        if url.endswith('/oauth2/applications/@me'):
+            return {'owner': {'id': '7'}, 'team': None}
+        if url.endswith('/users/@me/channels'):
+            assert body == {'recipient_id': '7'}
+            return {'id': '99'}
+        return {} if url.endswith('/channels/99/messages') else None
+    monkeypatch.setattr(bot, 'call', call)
+    monkeypatch.setattr(bot, 'owner', {})
+    monkeypatch.setattr(bot, 'MAIN', 'https://chat')
+    monkeypatch.setattr(bot, 'ALERTS', '')
+    monkeypatch.setattr(bot, 'TOKEN', '')
+    assert bot.send_private('x', 1) is False and not asked   # never falls back to the chat
+    monkeypatch.setattr(bot, 'TOKEN', 'T')
+    assert bot.send_private('x', 1) and bot.send_private('y', 1)
+    assert len(asked) == 4 and all(token == 'T' for _, token in asked) and not any('chat' in url for url, _ in asked)
+    monkeypatch.setattr(bot, 'owner', {})
+    monkeypatch.setattr(bot, 'call', lambda *a, **k: None)
+    assert bot.send_private('x', 1) is False
 
 
 def test_recap(bot):
@@ -191,8 +239,9 @@ def test_whole_program(tmp_path):
     p = start()
     until(lambda: d.got)
     assert 'death #1' in d.got[0][1] and d.got[0][0].endswith('main')
-    (tmp_path / 'status/status.json').write_text(json.dumps(GOOD | {'time': time.time() + 1e6, 'state': 'failed'}))
-    until(lambda: any(path.endswith('alerts') for path, _ in d.got))
+    (tmp_path / 'status/status.json').write_text(json.dumps(GOOD | {'time': time.time() + 1e6, 'state': 'failed', 'backup': None}))
+    until(lambda: any(path.endswith('alerts') for path, _ in d.got) and any('has crashed' in t for _, t in d.got))
+    assert all(path.endswith('alerts') == ('backup' in t) for path, t in d.got)
     p.terminate()
     out += p.communicate()[0]
     assert 'Traceback' not in out and 'SECRET' not in out

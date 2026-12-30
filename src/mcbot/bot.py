@@ -9,7 +9,10 @@ import zoneinfo
 
 env = os.environ.get
 MAIN = env('DISCORD_WEBHOOK', '').strip()
-ALERTS = env('DISCORD_ALERT_WEBHOOK', '').strip() or MAIN
+ALERTS = env('DISCORD_ALERT_WEBHOOK', '').strip()   # optional: a channel only the owner can see
+TOKEN = env('DISCORD_BOT_TOKEN', '').strip()
+API = env('DISCORD_API', 'https://discord.com/api/v10')   # tests use a pretend Discord
+owner = {}
 LOG, STATUS, STATE = env('BOT_LOG', '/logs/latest.log'), env('BOT_STATUS', '/status/status.json'), env('BOT_STATE', '/state/state.json')
 ZONE = zoneinfo.ZoneInfo(env('BOT_TIMEZONE', 'UTC'))
 RECAP = env('BOT_RECAP_TIME', '21:00')
@@ -38,10 +41,10 @@ def safe(text):
 
 
 # ---- Posting ----
-def post(text, colour=None):
-    """Queue a message. Messages with a colour are alerts."""
+def post(text, colour=None, private=False):
+    """Queue a message. Messages with a colour are alerts; private ones go only to the bot's owner."""
     try:
-        outbox.put_nowait((text, colour))
+        outbox.put_nowait((text, colour, private))
     except queue.Full:
         say('Too many unsent messages; dropped one')
 
@@ -51,18 +54,17 @@ def post_event(kind, text):
         post(text)
 
 
-def send(url, text, colour):
-    body = {'username': 'Minecraft', 'allowed_mentions': {'parse': []}}   # never ping anyone
-    if colour:
-        body['embeds'] = [{'description': text[:LIMIT], 'color': colour}]
-    else:
-        body['content'] = text[:LIMIT]
-    request = urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json', 'User-Agent': 'minecraft-bot/1.0'})
+def call(url, body=None, token=None):
+    """Ask Discord something and return its answer, or None if it refused or cannot be reached."""
+    headers = {'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://discord.com, 1.0)' if token else 'minecraft-bot/1.0'}
+    if token:
+        headers['Authorization'] = 'Bot ' + token
+    request = urllib.request.Request(url, json.dumps(body).encode() if body is not None else None, headers)
     for wait in (2, 10, 30, 120, 300, None):
         final = False
         try:
-            with urllib.request.urlopen(request, timeout=15):
-                return True
+            with urllib.request.urlopen(request, timeout=15) as answer:
+                return json.loads(answer.read() or '{}')
         except urllib.error.HTTPError as e:
             problem, final = f'HTTP {e.code}', e.code in (400, 401, 403, 404)
             if e.code == 429 and wait:   # Discord says how long to wait
@@ -71,17 +73,46 @@ def send(url, text, colour):
                 except ValueError:
                     pass
         except (OSError, ValueError) as e:
-            problem = type(e).__name__   # never print the URL: it is a secret
+            problem = type(e).__name__   # never print the URL: it can be a secret
         if final or wait is None:
-            say(f'Discord refused the message ({problem}); check the webhook' if final else f'Gave up sending a message ({problem})')
-            return False
+            say(f'Discord refused the message ({problem}); check the {"bot token, and that you allow private messages" if token else "webhook"}' if final
+                else f'Gave up sending a message ({problem})')
+            return None
         time.sleep(wait / SPEED)
+
+
+def send(url, text, colour, token=None):
+    body = {'allowed_mentions': {'parse': []}}   # never ping anyone
+    if not token:
+        body['username'] = 'Minecraft'
+    if colour:
+        body['embeds'] = [{'description': text[:LIMIT], 'color': colour}]
+    else:
+        body['content'] = text[:LIMIT]
+    return call(url, body, token) is not None
+
+
+def send_private(text, colour):
+    """Tell only the owner: in the private alert channel if there is one, otherwise in a private message from the bot. Never in the chat."""
+    if ALERTS:
+        return send(ALERTS, text, colour)
+    if not TOKEN:
+        say('Nowhere to send that privately: there is no bot token')
+        return False
+    if 'channel' not in owner:
+        app = call(API + '/oauth2/applications/@me', token=TOKEN)
+        user = app and (app['team']['owner_user_id'] if app.get('team') else app['owner']['id'])
+        channel = user and call(API + '/users/@me/channels', {'recipient_id': user}, TOKEN)
+        if not channel:
+            return False
+        owner['channel'] = channel['id']
+    return send(f'{API}/channels/{owner["channel"]}/messages', text, colour, TOKEN)
 
 
 def sender():
     held = None
     while True:
-        text, colour = held or outbox.get()
+        text, colour, private = held or outbox.get()
         held = None
         if not colour:
             time.sleep(2 / SPEED)   # let game events that happen together share one message
@@ -91,10 +122,14 @@ def sender():
                     held = other
                     break
                 text += '\n' + other[0]
-        say(f'{"ALERT " if colour else ""}{text}')
-        url = ALERTS if colour else MAIN
-        if url:
-            send(url, text, colour)
+        say(f'{"PRIVATE " if private else ""}{"ALERT " if colour else ""}{text}')
+        try:
+            if private:
+                send_private(text, colour)
+            elif MAIN:
+                send(MAIN, text, colour)
+        except Exception as e:   # an unexpected answer must not stop later messages
+            say(f'Could not send a message: {type(e).__name__}')
 
 
 # ---- Memory between restarts ----
@@ -236,16 +271,20 @@ def read_log():
 pending = {}
 
 
+# The chat only hears whether people can play. Everything else goes privately to the owner.
+PUBLIC = {'down', 'failed', 'off'}
+
+
 def check(key, bad, after, problem, fixed, colour=RED):
     """Post once when something has been bad for a while, and once when it is fine again."""
     now = time.time()
     if not bad:
         pending.pop(key, None)
         if state['alerts'].pop(key, None):
-            post(f'✅ {fixed}', GREEN)
+            post(f'✅ {fixed}', GREEN, key not in PUBLIC)
     elif key not in state['alerts'] and now - pending.setdefault(key, now) >= after * MINUTE:
         state['alerts'][key] = now
-        post(problem, colour)
+        post(problem, colour, key not in PUBLIC)
 
 
 def rises(key, value):
@@ -270,16 +309,16 @@ def read_status():
         return
     state['seen']['deaths'] = {n: p['deaths'] for n, p in s.get('people', {}).items()}   # the game's own count, from before this bot existed
     up = s['state'] == 'active'
-    check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** The watchdog should restart it within a few minutes.',
+    check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** It should restart by itself within a few minutes.',
           'The server is answering again.')
     check('failed', s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
     check('off', s['state'] == 'inactive', 5, '💤 **The server is switched off.**', 'The server is back on.', YELLOW)
     if rises('watchdog', s['watchdog_restarts']):
-        post('🔄 **The watchdog restarted the server** because it had stopped answering.', YELLOW)
+        post('🔄 **The server was restarted automatically** because it had stopped answering.', YELLOW)
     if rises('crashes', s['crash_restarts']):
         post('💥 **The server crashed and was restarted automatically.**', RED)
     if s['crash_report'] and s['crash_report'] != state['seen'].get('report', s['crash_report']):
-        post(f'📄 New crash report: `{re.sub(r"[^\w.-]", "", s["crash_report"])}`', RED)
+        post(f'📄 New crash report: `{re.sub(r"[^\w.-]", "", s["crash_report"])}`', RED, private=True)
     state['seen']['report'] = s['crash_report']
     lag_times.extend([time.time()] * min(50, rises('lag', s['lag'])))
     recent = sum(time.time() - t < 10 * MINUTE for t in lag_times)
@@ -352,14 +391,16 @@ def recap(force=False):
 def main():
     if '--test' in sys.argv:
         ok = True
-        for url, text, colour in ((MAIN, '⛏️ Hello! The Minecraft bot can post game events here.', None), (ALERTS, '✅ Alerts will look like this.', GREEN)):
-            ok = bool(url) and send(url, text, colour) and ok
-        sys.exit(0 if ok else 'The test failed: check the webhook')
+        if '--private' not in sys.argv:
+            ok = bool(MAIN) and send(MAIN, '⛏️ Hello! The Minecraft bot can post game events here.', None)
+        if ALERTS or TOKEN:
+            ok = send_private('🔒 Only you can see this. Warnings about disk space, backups and lag will come here.', GREEN) and ok
+        sys.exit(0 if ok else 'The test failed')
     say('Started' + ('' if MAIN else ' without a webhook: messages are only printed here'))
     threading.Thread(target=sender, daemon=True).start()
-    if token := env('DISCORD_BOT_TOKEN', '').strip():
+    if TOKEN:
         from . import slash
-        threading.Thread(target=slash.run, args=(token, state, STATUS, STATE, safe, length, say), daemon=True).start()
+        threading.Thread(target=slash.run, args=(TOKEN, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
         for work in (read_log, goodbyes, read_status, recap):
             try:

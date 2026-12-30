@@ -36,7 +36,8 @@ fi
 ask 'Webhook URL for game events (hidden as you paste): '
 [[ -n $url ]] || { echo 'Nothing entered. Nothing was changed.' >&2; exit 1; }
 main=$url
-ask 'Webhook URL for alerts, or Enter to use the same channel: '
+echo 'Warnings about disk space, backups and lag come to you as private messages from the bot.'
+ask 'Webhook URL of a private channel for them instead, or Enter to keep private messages: '
 
 store DISCORD_WEBHOOK "$main"
 store DISCORD_ALERT_WEBHOOK "$url"
