@@ -29,6 +29,7 @@ JOINED = re.compile(r'^(\w{2,16}) (joined|left) the game$')
 AWARD = re.compile(r'^(\w{2,16}) has (made the advancement|reached the goal|completed the challenge) \[(.+)\]$')
 DEATH = re.compile(r'^(\w{2,16}) ((?:was|fell|drowned|died|blew up|burned|went|walked|tried to swim|hit the ground|experienced|suffocated|starved|froze'
                    r'|withered|didn\'t want|discovered|left the confines|got|choked|bled|tripped)\b.*)$')
+DONE = re.compile(r'^\[[^\]]+\] \[Server thread/INFO\] \[[^\]]*DedicatedServer/?\]: Done \(', re.M)
 outbox = queue.Queue(maxsize=500)
 
 
@@ -243,6 +244,34 @@ def learn(size):
                     state['online'].pop(m[1], None)
 
 
+def quiet_restart():
+    """Did the daily backup cause this restart? It leaves a note for the bot just before it starts the server again."""
+    try:
+        note = os.path.getmtime(os.path.join(os.path.dirname(STATUS), 'quiet-restart'))
+    except OSError:
+        return False
+    if note == state.get('quiet_note') or abs(time.time() - note) > 10 * MINUTE:
+        return False
+    state['quiet_note'] = note   # each note is good for one restart
+    return True
+
+
+def restarting(ready):
+    """The server has started a new log. If it fails and tries again before it was ready, that is still the same restart."""
+    if state.get('restart'):
+        return
+    quiet = quiet_restart() or any(k in state['alerts'] for k in ('down', 'failed', 'off'))   # those say themselves when it is over
+    state['restart'] = {'at': time.time(), 'quiet': quiet}
+    if not quiet and not ready:
+        post('🔄 **The server is restarting.** It should be back in a minute or two.', YELLOW)
+
+
+def restarted():
+    r = state.pop('restart', None)
+    if r and not r['quiet'] and 'slow' not in state['alerts']:
+        post('✅ **The server is back.** You can join again.', GREEN)
+
+
 def read_log():
     """Read new complete lines. Minecraft starts a new latest.log every time it starts."""
     try:
@@ -253,7 +282,8 @@ def read_log():
             if 'log' not in state:
                 learn(size)
                 state.update(log=first, offset=size)
-            if first != state['log'] or size < state['offset']:
+            new = first != state['log'] or size < state['offset']
+            if new:
                 for name in list(state['online']):   # the server restarted
                     played(name, time.time())
                     del state['online'][name]
@@ -265,7 +295,12 @@ def read_log():
         return
     end = data.rfind(b'\n') + 1
     state['offset'] += end
-    for line in data[:end].decode('utf-8', 'replace').splitlines():
+    text = data[:end].decode('utf-8', 'replace')
+    if new:
+        restarting(ready=DONE.search(text))
+    for line in text.splitlines():
+        if DONE.match(line):
+            restarted()
         event(line)
 
 
@@ -274,7 +309,7 @@ pending = {}
 
 
 # The chat only hears whether people can play. Everything else goes privately to the owner.
-PUBLIC = {'down', 'failed', 'off'}
+PUBLIC = {'down', 'failed', 'off', 'slow'}
 
 
 def check(key, bad, after, problem, fixed, colour=RED):
@@ -319,10 +354,14 @@ def read_status():
     if s['players'] > week['peak'][0]:
         week['peak'] = [s['players'], time.time()]
     up = s['state'] == 'active'
-    check('down', up and not s['answers'] and s['uptime'] > 300, 2, '🚨 **The server is not answering.** It should restart by itself within a few minutes.',
+    still = lambda key: key in state['alerts'] and not s['answers']   # it is only over when people can join again
+    check('down', still('down') or (up and not s['answers'] and s['uptime'] > 300), 2, '🚨 **The server is not answering.** It should restart by itself within a few minutes.',
           'The server is answering again.')
-    check('failed', s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
-    check('off', s['state'] == 'inactive', 5, '💤 **The server is switched off.**', 'The server is back on.', YELLOW)
+    check('failed', still('failed') or s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
+    check('off', still('off') or s['state'] == 'inactive', 2, '💤 **The server is down.** It has been switched off.', 'The server is back on.', YELLOW)
+    r = state.get('restart')
+    check('slow', bool(r) and time.time() - r['at'] > 5 * MINUTE and not any(k in state['alerts'] for k in ('down', 'failed', 'off')), 0,
+          '🚨 **The server is down.** It has not come back after a restart.', '**The server is back.** You can join again.')
     frozen, crashed, lag = rises('watchdog', s['watchdog_restarts']), rises('crashes', s['crash_restarts']), rises('lag', s['lag'])
     for key, n in (('frozen', frozen), ('crashed', crashed), ('lag', lag)):
         week[key] += n

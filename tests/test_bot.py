@@ -73,7 +73,8 @@ def test_log_first_run_restart_and_rotation(bot):
     assert len(bot.posts()) == 1
     log.write_text('start two\n' + line('System chat: Bo joined the game'))
     bot.read_log()
-    assert list(bot.state['online']) == ['Bo'] and len(bot.posts()) == 1
+    posts = bot.posts()
+    assert list(bot.state['online']) == ['Bo'] and len(posts) == 2 and 'restarting' in posts[0] and '**Bo**' in posts[1]
 
 
 def status(bot, minutes=0, **k):
@@ -301,3 +302,67 @@ def test_whole_program(tmp_path):
     assert 'Traceback' not in out and 'SECRET' not in out
     r = subprocess.run([sys.executable, '-m', 'mcbot.bot', '--test'], env=env, capture_output=True, text=True, check=False)
     assert r.returncode == 0
+
+
+# ---- Planned restarts ----
+DONE = '[30Dec2026 09:51:37.624] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (2.483s)! For help, type "help"\n'
+RESTARTING, BACK = '🔄 **The server is restarting.**', '✅ **The server is back.**'
+
+
+def new_log(bot, name, text=''):
+    (bot.folder / 'logs/latest.log').write_text(f'start {name}\n{text}')
+    bot.read_log()
+    return bot.posts()
+
+
+def ready(bot):
+    with (bot.folder / 'logs/latest.log').open('a') as f:
+        f.write(DONE)
+    bot.read_log()
+    return bot.posts()
+
+
+def test_a_restart_is_announced_when_it_starts_and_ends(bot):
+    assert new_log(bot, 'one', DONE) == []   # the bot is new, the server is not
+    posts = new_log(bot, 'two')
+    assert len(posts) == 1 and posts[0].startswith(RESTARTING)
+    assert new_log(bot, 'three') == []   # it failed and tried again
+    posts = ready(bot)
+    assert len(posts) == 1 and posts[0].startswith(BACK)
+    assert status(bot, 10) == []
+    posts = new_log(bot, 'four', DONE)   # noticed when it was already over
+    assert len(posts) == 1 and posts[0].startswith(BACK)
+
+
+def test_only_the_restart_after_a_backup_is_silent(bot):
+    new_log(bot, 'one', DONE)
+    note = bot.folder / 'status/quiet-restart'
+    note.touch()
+    os.utime(note, (bot.clock[0], bot.clock[0]))
+    assert new_log(bot, 'two') == [] and ready(bot) == []
+    assert len(new_log(bot, 'three')) == 1 and len(ready(bot)) == 1   # the same note does not count twice
+    os.utime(note, (bot.clock[0] - 700, bot.clock[0] - 700))
+    assert len(new_log(bot, 'four')) == 1   # nor does an old one
+
+
+@pytest.mark.parametrize('backup', [False, True])
+def test_a_server_that_does_not_come_back_is_reported(bot, backup):
+    new_log(bot, 'one', DONE)
+    if backup:
+        (bot.folder / 'status/quiet-restart').touch()
+        os.utime(bot.folder / 'status/quiet-restart', (bot.clock[0], bot.clock[0]))
+    new_log(bot, 'two')
+    posts = status(bot, 7, answers=False, uptime=100)
+    assert len(posts) == 1 and 'has not come back' in posts[0]
+    assert ready(bot) == []
+    posts = status(bot, 3)
+    assert len(posts) == 1 and posts[0].startswith(BACK)
+
+
+def test_switching_the_server_on_again_gives_one_message_when_people_can_join(bot):
+    new_log(bot, 'one', DONE)
+    posts = status(bot, 4, state='inactive', answers=False)
+    assert len(posts) == 1 and 'is down' in posts[0]
+    assert new_log(bot, 'two') == [] and status(bot, 1, answers=False, uptime=20) == [] and ready(bot) == []
+    posts = status(bot, 3)
+    assert len(posts) == 1 and 'back on' in posts[0]

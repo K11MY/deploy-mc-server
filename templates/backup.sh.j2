@@ -12,7 +12,10 @@ cd {{ server_dir }}
 restart=no
 finish() {
   rm -f "$name.partial"
-  if [ "$restart" = yes ]; then systemctl start "$service"; fi
+  if [ "$restart" = yes ]; then
+    touch {{ bot_dir }}/status/quiet-restart 2>/dev/null || true   # the bot does not announce this restart
+    systemctl start "$service"
+  fi
 }
 trap finish EXIT
 

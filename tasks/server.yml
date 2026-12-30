@@ -188,7 +188,7 @@
     owner: root
     group: root
     mode: "0755"
-  tags: service
+  tags: [service, bot]
 
 - name: Install the Minecraft service
   ansible.builtin.template:
