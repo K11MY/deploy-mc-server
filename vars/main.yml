@@ -7,7 +7,7 @@ java_package: openjdk-25-jre-headless
 java_bin: /usr/lib/jvm/java-25-openjdk-amd64/bin/java
 
 # Raise this when the player packs change, so players can tell them apart
-pack_version: 4
+pack_version: 5
 
 # ---- Locations ----
 base_dir: /home/Minecraft/neoforge-26.4.1
