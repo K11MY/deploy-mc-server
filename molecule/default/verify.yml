@@ -23,13 +23,17 @@
         - "{{ service_name }}-bot.service"
       changed_when: false
 
-    - name: Run the watchdog, a backup and the status update once
+    - name: Run the watchdog, a backup and the update check once
       ansible.builtin.command: "systemctl start {{ service_name }}-{{ item }}.service"
-      loop: [watchdog, backup, bot-status, bot-updates]
+      loop: [watchdog, backup, bot-updates]
       changed_when: false
 
     - name: Wait for the server after its backup
       ansible.builtin.import_tasks: ../../tasks/wait-ready.yml
+
+    - name: Write the status for the bot
+      ansible.builtin.command: "systemctl start {{ service_name }}-bot-status.service"
+      changed_when: false
 
     - name: Read the status as a person would
       ansible.builtin.command: "{{ tools_venv }}/bin/server-status"
