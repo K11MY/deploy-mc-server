@@ -54,24 +54,24 @@ mods:
   # Minimap and world map
   - name: xaeros-minimap
     side: both
-    version: "neoforge-26.4.1-26.6.7"
-    file: "xaerominimap-neoforge-26.4.1-26.6.7.jar"
-    url: "https://cdn.modrinth.com/data/1bokaNcj/versions/JGYu2r9B/xaerominimap-neoforge-26.4.1-26.6.7.jar"
-    size: 2183687
-    sha1: 604b742e55a22585d4907a0aa4fff71e82b02b27
-    sha512: c36697685f5c0bfd0c9c29761c45870a4b8a20c95158d70bacdddb489692d0ba9c009efd25c25d44a1bdc068b86239334cadf7d9b2944c8226e4596636b25c16
+    version: "neoforge-26.4.1-26.6.8"
+    file: "xaerominimap-neoforge-26.4.1-26.6.8.jar"
+    url: "https://cdn.modrinth.com/data/1bokaNcj/versions/mxere514/xaerominimap-neoforge-26.4.1-26.6.8.jar"
+    size: 2184149
+    sha1: 591f7a3356ec1eb6a3cf91bbaf083aa46b6e9ef8
+    sha512: c81c95d3f65a89be9eacec9877c7f90fac9c4f75013a511a031ba22c51d3493aa80eb166ebb6b5c205f1d8ae4eb166bde3586fa98b1f8cbe7435abe57a1d26e5
     curseforge_project: 263420
-    curseforge_file: 10674657
+    curseforge_file: 10738087
   - name: xaeros-world-map
     side: both
-    version: "neoforge-26.4.1-1.47.9"
-    file: "xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
-    url: "https://cdn.modrinth.com/data/NcUtCpym/versions/p8SlSDN6/xaeroworldmap-neoforge-26.4.1-1.47.9.jar"
-    size: 1458569
-    sha1: 1fd1638c77d850b7bfd3ac8a5f8c2e0e567e36e6
-    sha512: b5401e4c0d1e114f22be53df1ace80ee30a354dd020f05635a7267e8e02d04048c9350297e822e38d5c2d9b6c55c4d9ddaff4b786f36696febf248b5cbd9f446
+    version: "neoforge-26.4.1-1.47.10"
+    file: "xaeroworldmap-neoforge-26.4.1-1.47.10.jar"
+    url: "https://cdn.modrinth.com/data/NcUtCpym/versions/hQUndzGw/xaeroworldmap-neoforge-26.4.1-1.47.10.jar"
+    size: 1458728
+    sha1: 40fd8ba5a07fcac57d8a70740cba3e6e2be9b277
+    sha512: 6414e88c227d16fc19f0cb62d91cd22934bbb3d18b4f5cec39a198d788fe5695a4f09228de7d53083d58363e2943cbf604345ec57d33daf4704b56eecdf803c7
     curseforge_project: 317780
-    curseforge_file: 10674651
+    curseforge_file: 10738133
 
   # Voice chat (needs UDP 24454)
   - name: simple-voice-chat
@@ -108,14 +108,14 @@ mods:
     curseforge_file: 10473776
   - name: supermartijn642s-core-lib
     side: both
-    version: "1.1.30-neoforge-mc26.4"
-    file: "supermartijn642corelib-1.1.30-neoforge-mc26.4.jar"
-    url: "https://cdn.modrinth.com/data/rOUBggPv/versions/o18hHA2L/supermartijn642corelib-1.1.30-neoforge-mc26.4.jar"
-    size: 633645
-    sha1: 0f3030ca389a2582a46dddedb27e27a09f08cb14
-    sha512: 9e1a13545560dd5c58abe6230b4f2f8a6b7fda98e4dd9d39393dd1e78585cf41deb320f69b83b83e5f7558abcf834d69a93a6059c2d2253afe75373b32297159
+    version: "1.1.30.1-neoforge-mc26.4"
+    file: "supermartijn642corelib-1.1.30.1-neoforge-mc26.4.jar"
+    url: "https://cdn.modrinth.com/data/rOUBggPv/versions/WN32fUrr/supermartijn642corelib-1.1.30.1-neoforge-mc26.4.jar"
+    size: 633649
+    sha1: 437ff22cf8363abed7c64ba22839739b2f48e9e7
+    sha512: 73643a83ff18291ddae763a75be733d88fb32191f1cd4a8b0c3182278312efac0f8e6622a6e7cea5ff25ab9795090c1e885080032fde872f3bc90ba365069e00
     curseforge_project: 454372
-    curseforge_file: 10612339
+    curseforge_file: 10787185
 
   # Gameplay and information
   - name: corpse
@@ -181,18 +181,31 @@ mods:
     curseforge_project: 429235
     curseforge_file: 7806039
 
+  # Cooking and farming. An unofficial port, in beta. Removing it later deletes its blocks and items from the world.
+  - name: farmers-delight-neoforged
+    side: both
+    source: curseforge
+    version: "1.3.4-4"
+    file: "FarmersDelight-Neoforged-MC26.4.1-FD1.3.4-4.jar"
+    url: "https://edge.forgecdn.net/files/10519/164/FarmersDelight-Neoforged-MC26.4.1-FD1.3.4-4.jar"
+    size: 3463307
+    sha1: 9fb130280b4cee74fef158c393c2ab5fcb86c773
+    sha512: d85c5ce887381f73ebf714dbb2072c50a6bcd0334a9dfcc7dcb89472dcc7c6d48b8ab74d3e21b778c9a0d14c044f6afd3578c2d6b6ae14a4b786a96eec0f5bc9
+    curseforge_project: 1782500
+    curseforge_file: 10519164
+
   # Machines. TRIAL: an unofficial port of Create. Removing it later deletes its blocks and items from the world.
   - name: create-beta
     side: both
     source: curseforge
-    version: "6.0.10-4"
-    file: "create-beta-neoforge-26.4.1-6.0.10-4.jar"
-    url: "https://edge.forgecdn.net/files/10675/154/create-beta-neoforge-26.4.1-6.0.10-4.jar"
-    size: 12480074
-    sha1: b086f58a7014022e1a8ff90a9771dc98d7422789
-    sha512: 41b407bae47c4b5d7ab30527c5b8f073ea97d33a6af826e66347ff6cfec9732ec8dcd0545f94e0e582af831a5d790d7fbe07dc6aa5113cf35815c1028eb241b9
+    version: "6.0.10-5"
+    file: "create-beta-neoforge-26.4.1-6.0.10-5.jar"
+    url: "https://edge.forgecdn.net/files/10772/274/create-beta-neoforge-26.4.1-6.0.10-5.jar"
+    size: 12480263
+    sha1: 2df57f1ba8b5278c8c4bcf5e2aea26c53cd15169
+    sha512: 99c8796aef2daac312ef7870c137ffc5d5d56755c623b8eb77d51436f19f88e55eae04a031dfeb7d24cba64e82ff14afec1dc2cd35fcf89b1d0b9732c4e6db06
     curseforge_project: 1868540
-    curseforge_file: 10675154
+    curseforge_file: 10772274
 
   # Server only
   - name: rightclickharvest
@@ -221,12 +234,12 @@ mods:
     sha512: 057fc665e86c1e13301806dabfe5f4530ffbec1a047c8bf3daecc1ff82dd53d270f1ac971451646853cb7372c7690a31b843f52a709737e82cf16d2b2ed41eda
   - name: collective
     side: server
-    version: "26.4.1-9.8-fabric+forge+neo"
-    file: "collective-26.4.1-9.8.jar"
-    url: "https://cdn.modrinth.com/data/e0M1UDsY/versions/UpLICQcr/collective-26.4.1-9.8.jar"
-    size: 1843309
-    sha1: 5a4bdcbed6e142067bb3ec9fce751ee46c44f4f5
-    sha512: 673f8c3cf9bd059f2173a8408cb255a04d8e3c82a80c3764105dddc5ab0383a1fa1c203d461759dd5ec53e4f95dc4f141e4e9ed6eace78e031569160bd277629
+    version: "26.4.1-9.13-fabric+forge+neo"
+    file: "collective-26.4.1-9.13.jar"
+    url: "https://cdn.modrinth.com/data/e0M1UDsY/versions/rNioylpJ/collective-26.4.1-9.13.jar"
+    size: 1882589
+    sha1: 647f218b13c771fbb33ca3e71025fd086d97a99e
+    sha512: bbeb6274ee628ca6db070ebcf6ae6a043778b39bf510e0d86d0fe2fa6e294de337b9bf3881805f511cc03ede6eeb3b4e4388a35eb7d0dbdfc8c30eb46a37f678
   - name: sleep
     side: server
     version: "v4.5.2+mod"
