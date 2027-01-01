@@ -30,6 +30,7 @@ AWARD = re.compile(r'^(\w{2,16}) has (made the advancement|reached the goal|comp
 DEATH = re.compile(r'^(\w{2,16}) ((?:was|fell|drowned|died|blew up|burned|went|walked|tried to swim|hit the ground|experienced|suffocated|starved|froze'
                    r'|withered|didn\'t want|discovered|left the confines|got|choked|bled|tripped)\b.*)$')
 DONE = re.compile(r'^\[[^\]]+\] \[Server thread/INFO\] \[[^\]]*DedicatedServer/?\]: Done \(', re.M)
+START = re.compile(r'^\[[^\]]+\] \[main/')   # only a starting server writes from this thread
 outbox = queue.Queue(maxsize=500)
 
 
@@ -273,7 +274,7 @@ def restarted():
 
 
 def read_log():
-    """Read new complete lines. Minecraft starts a new latest.log every time it starts."""
+    """Read new complete lines. Minecraft starts a new latest.log every time it starts, and also with the first line of a new day."""
     try:
         with open(LOG, 'rb') as f:
             first, size = f.readline(300).decode('utf-8', 'replace'), os.fstat(f.fileno()).st_size
@@ -283,11 +284,13 @@ def read_log():
                 learn(size)
                 state.update(log=first, offset=size)
             new = first != state['log'] or size < state['offset']
-            if new:
-                for name in list(state['online']):   # the server restarted
+            started = new and START.match(first)
+            if started:
+                for name in list(state['online']):
                     played(name, time.time())
                     del state['online'][name]
                 state['since'] = {}
+            if new:
                 state.update(log=first, offset=0)
             f.seek(state['offset'])
             data = f.read(4_000_000)
@@ -296,7 +299,7 @@ def read_log():
     end = data.rfind(b'\n') + 1
     state['offset'] += end
     text = data[:end].decode('utf-8', 'replace')
-    if new:
+    if started:
         restarting(ready=DONE.search(text))
     for line in text.splitlines():
         if DONE.match(line):
@@ -360,6 +363,9 @@ def read_status():
     check('failed', still('failed') or s['state'] == 'failed', 0, '🚨 **The server has crashed** and did not restart.', 'The server is running again.')
     check('off', still('off') or s['state'] == 'inactive', 2, '💤 **The server is down.** It has been switched off.', 'The server is back on.', YELLOW)
     r = state.get('restart')
+    if r and s['answers'] and s['time'] - r['at'] > 2 * MINUTE:   # it is up, even if the log did not say so
+        restarted()
+        r = None
     check('slow', bool(r) and time.time() - r['at'] > 5 * MINUTE and not any(k in state['alerts'] for k in ('down', 'failed', 'off')), 0,
           '🚨 **The server is down.** It has not come back after a restart.', '**The server is back.** You can join again.')
     frozen, crashed, lag = rises('watchdog', s['watchdog_restarts']), rises('crashes', s['crash_restarts']), rises('lag', s['lag'])

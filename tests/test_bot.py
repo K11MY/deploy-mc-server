@@ -7,6 +7,11 @@ GOOD = {'state': 'active', 'answers': True, 'uptime': 9999, 'players': 1, 'lag':
         'backup': {'age': 100, 'result': 'success'}, 'crash_report': None, 'disks': [{'name': 'The disk', 'percent': 10, 'free_gb': 50}]}
 
 
+def start(name):
+    """The first line of the log when the server starts."""
+    return f'[30Dec2026 09:50:27.673] [main/INFO] [net.neoforged.fml.startup.Entrypoint/]: JVM Uptime at startup: {name}\n'
+
+
 def say(bot, text, **k):
     bot.event(line('System chat: ' + text, **k))
 
@@ -63,7 +68,7 @@ def test_untranslated_titles_are_readable(bot):
 
 def test_log_first_run_restart_and_rotation(bot):
     log = bot.folder / 'logs/latest.log'
-    log.write_text('start one\n' + line('System chat: Alex joined the game') + line('System chat: Alex drowned'))
+    log.write_text(start('one') + line('System chat: Alex joined the game') + line('System chat: Alex drowned'))
     bot.read_log()
     assert bot.posts() == [] and bot.state['players'] == ['Alex'] and 'Alex' in bot.state['online']
     with log.open('a') as f:
@@ -71,7 +76,7 @@ def test_log_first_run_restart_and_rotation(bot):
     bot.read_log()
     bot.read_log()
     assert len(bot.posts()) == 1
-    log.write_text('start two\n' + line('System chat: Bo joined the game'))
+    log.write_text(start('two') + line('System chat: Bo joined the game'))
     bot.read_log()
     posts = bot.posts()
     assert list(bot.state['online']) == ['Bo'] and len(posts) == 2 and 'restarting' in posts[0] and '**Bo**' in posts[1]
@@ -310,7 +315,7 @@ RESTARTING, BACK = '🔄 **The server is restarting.**', '✅ **The server is ba
 
 
 def new_log(bot, name, text=''):
-    (bot.folder / 'logs/latest.log').write_text(f'start {name}\n{text}')
+    (bot.folder / 'logs/latest.log').write_text(start(name) + text)
     bot.read_log()
     return bot.posts()
 
@@ -366,3 +371,24 @@ def test_switching_the_server_on_again_gives_one_message_when_people_can_join(bo
     assert new_log(bot, 'two') == [] and status(bot, 1, answers=False, uptime=20) == [] and ready(bot) == []
     posts = status(bot, 3)
     assert len(posts) == 1 and 'back on' in posts[0]
+
+
+def test_a_new_log_for_a_new_day_is_not_a_restart(bot):
+    new_log(bot, 'one', DONE + line('System chat: Alex joined the game'))
+    log = bot.folder / 'logs/latest.log'
+    log.write_text('[31Dec2026 05:28:19.569] [User Authenticator #3/INFO] [net.minecraft.server.network.ServerLoginPacketListenerImpl/]: UUID of player Bo is 1\n'
+                   + line('System chat: Alex drowned'))
+    bot.read_log()
+    posts = bot.posts()
+    assert len(posts) == 1 and 'drowned' in posts[0]   # nothing in the new file is missed
+    assert list(bot.state['online']) == ['Alex'] and status(bot, 10) == []
+
+
+def test_a_server_that_answers_is_never_called_down(bot):
+    new_log(bot, 'one', DONE)
+    assert len(new_log(bot, 'two')) == 1   # and the log never says that it is ready
+    posts = status(bot, 10)
+    assert len(posts) == 1 and posts[0].startswith(BACK)
+    bot.state.update(restart={'at': bot.clock[0] - 9999, 'quiet': False}, alerts={'slow': 1})   # left by the version that got this wrong
+    posts = status(bot, 10)
+    assert len(posts) == 1 and posts[0].startswith(BACK)
