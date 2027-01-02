@@ -25,8 +25,8 @@ def fetch_json(url):
     return json.loads(fetch(url))
 
 
-def load():
-    with open(MAIN) as a, open(MODS) as b:
+def load(root=None):
+    with open(os.path.join(root, 'vars/main.yml') if root else MAIN) as a, open(os.path.join(root, 'vars/mods.yml') if root else MODS) as b:
         return yaml.safe_load(a), yaml.safe_load(b)['mods']
 
 

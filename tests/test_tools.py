@@ -207,69 +207,187 @@ def test_update_and_undo(pinned, monkeypatch, capsys):
 
 @pytest.fixture
 def requested(pinned, monkeypatch):
-    """An installed server, with pretend versions of the programs that bot-update starts."""
+    """An installed server and a real git repository with a pretend GitHub. Only the other programs that bot-update starts are pretended."""
     from mcserver import bot_update
-    folder, _ = pinned
-    for d in ('bot/state', 'bot/status', 'server/mods', 'server/libraries/net/neoforged/neoforge/26.4.1.7-beta'):
+    top, _ = pinned
+    repo, folder = top / 'repo', top / 'base'
+    for d in ('bot/state', 'bot/status', 'server/mods', 'client-pack', 'server/libraries/net/neoforged/neoforge/26.4.1.7-beta'):
         (folder / d).mkdir(parents=True)
-    with open(folder / 'vars/main.yml', 'a') as f:
-        f.write('service_name: mc\n')
-    with open(folder / 'vars/mods.yml', 'a') as f:
+    repo.mkdir()
+    (top / 'vars').rename(repo / 'vars')
+    with open(repo / 'vars/main.yml', 'a') as f:
+        f.write('service_name: mc\npack_version: 7\n')
+    with open(repo / 'vars/mods.yml', 'a') as f:
         f.write('  - name: create\n    side: both\n    version: "1"\n    file: "create-1.jar"\n  - name: iris\n    side: client\n    version: "1"\n    file: "iris-1.jar"\n')
+    (repo / '.gitignore').write_text('vars/previous/\n')
+    for k, v in {'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}.items():
+        monkeypatch.setenv(k, v)
+
+    def git(*args, cwd=repo):
+        return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    git('init', '-q', '--bare', '-b', 'main', str(top / 'github.git'), cwd=top)
+    git('init', '-q', '-b', 'main')
+    git('add', '-A')
+    git('commit', '-qm', 'start')
+    git('remote', 'add', 'origin', str(top / 'github.git'))
+    git('push', '-q', 'origin', 'main')
+
+    def point(root):
+        for k, v in {'ROOT': '', 'MAIN': 'vars/main.yml', 'MODS': 'vars/mods.yml', 'PREVIOUS': 'vars/previous'}.items():
+            monkeypatch.setattr(modlib, k, os.path.join(root, v))
+    point(str(repo))
     for name in ('jade-1.jar', 'create-1.jar'):
         (folder / 'server/mods' / name).touch()
-    (folder / 'bot/status/updates.json').write_text(json.dumps({'time': 1, 'mods': [{'name': 'jade'}, {'name': 'create'}]}))
-    did = {'calls': [], 'upgrade': 'works', 'backup': 'inactive'}
+    (folder / 'client-pack/neoforge-26.4.1-curseforge.zip').write_bytes(b'the pack')
+    (folder / 'bot/status/updates.json').write_text(json.dumps({'time': 1, 'mods': [{'name': 'jade'}, {'name': 'create'}], 'neoforge': {'old': '7', 'new': '10'}}))
+    did = {'calls': [], 'upgrade': 'works', 'backup': 'inactive', 'git': git, 'repo': repo, 'github': lambda *a: git('--git-dir', str(top / 'github.git'), *a)}
+    real = bot_update.run
 
-    def run(*cmd, log=None):
+    def run(*cmd, log=None, cwd=None, env=None):
         name = os.path.basename(cmd[0])
         did['calls'].append([name, *cmd[1:]])
+        if name == 'git':
+            return (0, 'git@github.com:some/repo.git\n') if cmd[1:3] == ('remote', 'get-url') else real(*cmd, log=log, cwd=cwd, env=env)
         if name == 'apply-updates':
             from mcserver import apply_updates
-            return command(monkeypatch, apply_updates, *cmd[1:]), ''
+            point(env['MCSERVER_ROOT'])
+            import contextlib
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = command(monkeypatch, apply_updates, *cmd[1:])
+            point(str(repo))
+            return code, out.getvalue()
         if name == 'systemctl':
             return 0, 'active' if cmd[1] == 'is-active' else did['backup']
-        if name == 'ansible-playbook' and did['upgrade'] != 'rolls back':
-            (folder / 'server/mods/jade-2.jar').touch()
+        if name == 'ansible-playbook':
+            if did['upgrade'] != 'rolls back':
+                for x in modlib.load()[1]:
+                    (folder / 'server/mods' / x['file']).touch()
+                (folder / 'server/libraries/net/neoforged/neoforge' / modlib.load()[0]['neoforge_version']).mkdir(exist_ok=True)
+            elif log:
+                with open(log, 'a') as f:
+                    f.write('The upgrade failed and the old mods, world and settings were restored')
         return int(did['upgrade'] != 'works'), ''
     monkeypatch.setattr(bot_update, 'run', run)
 
     def go(request):
-        (folder / 'bot/state/update').write_text(request)
+        (folder / 'bot/state/update').write_text(request if isinstance(request, str) else json.dumps(request))
+        result = folder / 'bot/status/update-result.json'
+        result.unlink(missing_ok=True)
         assert command(monkeypatch, bot_update, str(folder / 'bot')) == 0
         assert not os.path.lexists(folder / 'bot/state/update')
-        return json.loads((folder / 'bot/status/update-result.json').read_text())
+        return json.loads(result.read_text()) if result.exists() else None
+
+    def github(**run):
+        """What GitHub says about the test, or an error if nothing is given."""
+        asked = []
+
+        def fetch_json(url):
+            asked.append(url)
+            if not run:
+                raise OSError('no answer')
+            return {'workflow_runs': [run]}
+        with monkeypatch.context() as c:
+            c.setattr(modlib, 'fetch_json', fetch_json)
+            assert command(c, bot_update, '--watch', str(folder / 'bot')) == 0
+        did['asked'] = asked
+        return last_test(folder)
+    did['says'] = github
     return folder, did, go
 
 
-@pytest.mark.parametrize(('upgrade', 'state', 'version'), [('works', 'ok', '2'), ('late step fails', 'partly', '2'), ('rolls back', 'failed', '1')])
-def test_update_requested_on_discord(requested, upgrade, state, version):
+def last_test(folder):
+    return json.loads((folder / 'bot/status/update-test.json').read_text())
+
+
+PASSED = {'status': 'completed', 'conclusion': 'success', 'html_url': 'https://x/1'}
+INSTALL = {'do': 'install'}
+
+
+def pick(*names):
+    return {'do': 'test', 'mods': list(names)}
+
+
+def test_updates_are_tested_on_github_and_then_installed(requested):
+    folder, did, go = requested
+    git, before = did['git'], did['git']('rev-parse', 'HEAD')
+    assert go(pick('jade', 'neoforge')) is None
+    t = last_test(folder)
+    assert t['state'] == 'testing' and [(c['name'], c['old'], c['new']) for c in t['mods']] == [('jade', '1', '2'), ('NeoForge', '26.4.1.7-beta', '26.4.1.10-beta')]
+    assert did['github']('rev-parse', 'mod-updates') == t['commit'] and did['github']('rev-parse', 'main') == before
+    assert did['github']('diff', '--name-only', 'main', 'mod-updates').split() == ['vars/main.yml', 'vars/mods.yml']
+    # Until GitHub is done, nothing here has changed and nothing can be installed
+    assert git('rev-parse', 'HEAD') == before and not git('status', '--porcelain') and not (folder / 'bot/update-work').exists()
+    assert did['says']()['state'] == 'testing' and did['says'](status='in_progress')['state'] == 'testing'
+    assert t['commit'] in did['asked'][0] and 'repos/some/repo/' in did['asked'][0]
+    assert 'no update that GitHub has tested' in go(INSTALL)['text'] and not any(c[0] == 'ansible-playbook' for c in did['calls'])
+    assert did['says'](**PASSED)['state'] == 'passed'
+    r = go(INSTALL)
+    assert r['state'] == 'ok' and '- jade: 1 → 2' in r['text'] and 'pack version 8' in r['text'] and r['pack'] == 'player-pack-8-curseforge.zip'
+    assert (folder / 'bot/status/player-pack.zip').read_bytes() == b'the pack'
+    assert git('rev-parse', 'HEAD') == t['commit'] == did['github']('rev-parse', 'main') and 'mod-updates' not in did['github']('branch')
+    assert modlib.load()[0]['pack_version'] == 8 and not (folder / 'bot/status/update-test.json').exists()
+    assert go(INSTALL)['state'] == 'refused'   # once is enough
+
+
+def test_server_only_updates_need_no_new_pack(requested):
+    folder, did, go = requested
+    go(pick('jade'))
+    assert last_test(folder)['pack'] is None
+    did['says'](**PASSED)
+    r = go(INSTALL)
+    assert r['state'] == 'ok' and 'pack' not in r and 'ack version' not in r['text'] and modlib.load()[0]['pack_version'] == 7
+
+
+@pytest.mark.parametrize(('upgrade', 'state', 'version'), [('late step fails', 'partly', '2'), ('rolls back', 'failed', '1')])
+def test_an_install_that_goes_wrong(requested, upgrade, state, version):
     _, did, go = requested
+    before = did['git']('rev-parse', 'HEAD')
+    go(pick('jade', 'neoforge'))
+    did['says'](**PASSED)
     did['upgrade'] = upgrade
-    r = go('["jade"]')
-    assert r['state'] == state and '- jade: 1 → 2' in r['text']
-    assert modlib.load()[1][0]['version'] == version   # vars/ always matches what is installed
-    assert ('put back' in r['text']) == (upgrade == 'rolls back')
-    assert ['ansible-playbook', 'upgrade.yml'] in did['calls']
+    r = go(INSTALL)
+    assert r['state'] == state and modlib.load()[1][0]['version'] == version   # vars/ always matches what is installed
+    back = upgrade == 'rolls back'
+    assert ('put back' in r['text']) == back and (did['git']('rev-parse', 'HEAD') == before) == back == (did['github']('rev-parse', 'main') == before)
 
 
-@pytest.mark.parametrize('request_text', ['["create"]', '["jade", "create"]', '["iris"]', '["unknown"]', '["--all"]', '["--undo"]', '[]', '{"jade": 1}', '[1]', 'x', ''])
+@pytest.mark.parametrize(('answer', 'later'), [({'status': 'completed', 'conclusion': 'failure', 'html_url': 'https://x/1'}, 0), ({'status': 'completed', 'conclusion': 'cancelled', 'html_url': 'https://x/1'}, 0), ({}, 99999)])
+def test_what_github_did_not_pass_is_never_installed(requested, answer, later):
+    folder, did, go = requested
+    go(pick('jade'))
+    path = folder / 'bot/status/update-test.json'
+    path.write_text(json.dumps(last_test(folder) | {'since': time.time() - later}))
+    assert did['says'](**answer)['state'] == 'failed'
+    assert go(INSTALL)['state'] == 'refused' and not any(c[0] == 'ansible-playbook' for c in did['calls'])
+
+
+@pytest.mark.parametrize('request_text', [pick('iris'), pick('unknown'), pick('jade', 'unknown'), pick('--all'), pick('--undo'), pick(), pick(1), {'do': 'install', 'commit': 'x'}, {'do': 'x'}, ['jade'], 'x', ''])
 def test_requests_that_are_not_allowed_change_nothing(requested, request_text):
     folder, did, go = requested
-    before = (folder / 'vars/mods.yml').read_text()
     assert go(request_text)['state'] == 'refused'
-    assert (folder / 'vars/mods.yml').read_text() == before and not any(c[0] in ('apply-updates', 'ansible-playbook') for c in did['calls'])
+    assert not did['git']('status', '--porcelain') and did['github']('branch').split() == ['*', 'main']
+    assert not any(c[0] in ('apply-updates', 'ansible-playbook') for c in did['calls']) and not (folder / 'bot/status/update-test.json').exists()
 
 
 def test_updates_wait_for_backups_and_unfinished_changes(requested, monkeypatch):
     from mcserver import bot_update
     folder, did, go = requested
+    go(pick('jade'))
+    did['says'](**PASSED)
     did['backup'] = 'activating'
-    assert 'backup is running' in go('["jade"]')['text']
+    assert 'backup is running' in go(INSTALL)['text']
     did['backup'] = 'inactive'
+    with open(did['repo'] / 'vars/main.yml', 'a') as f:
+        f.write('# being edited\n')
+    assert 'unfinished work' in go(INSTALL)['text'] and 'unfinished work' in go(pick('jade'))['text']
+    did['git']('commit', '-qam', 'another change')
+    assert 'unfinished work' in go(INSTALL)['text']   # not on GitHub yet
+    did['git']('push', '-q', 'origin', 'main')
+    assert 'has changed since' in go(INSTALL)['text']
     (folder / 'server/mods/create-1.jar').unlink()   # as if a new Create was pinned but not installed yet
-    assert 'waiting to be installed' in go('["jade"]')['text']
-    (folder / 'secret').write_text('["jade"]')
+    assert 'waiting to be installed' in go(pick('jade'))['text']
+    (folder / 'secret').write_text(json.dumps(INSTALL))
     (folder / 'bot/state/update').symlink_to(folder / 'secret')
     assert command(monkeypatch, bot_update, str(folder / 'bot')) == 0
     assert 'could not be read' in json.loads((folder / 'bot/status/update-result.json').read_text())['text'] and (folder / 'secret').exists()
@@ -501,3 +619,27 @@ def test_console_follows_a_new_log_file(console):
     with open(console.LOG, 'w') as f:
         f.write(LINE.format('INFO', 'first'))
     assert log.lines() == ['09:51:37 first']
+
+
+@pytest.mark.parametrize(('online', 'minutes', 'said'), [
+    ([2] * 999, 5, ['5 minutes', '2 minutes', '1 minute ', '10 seconds']), ([1] * 999, 1, ['1 minute ', '10 seconds']), ([0], 5, []), ([2, 2, 0], 5, ['5 minutes'])])
+def test_players_get_a_countdown(monkeypatch, online, minutes, said):
+    from mcserver import console as c
+    clock, sent, people = [0.0], [], iter(online)
+    monkeypatch.setattr(c, 'time', type('t', (), {'monotonic': lambda: clock[0], 'sleep': lambda s: clock.__setitem__(0, clock[0] + max(s, 0.01))}))
+    monkeypatch.setattr(c.s, 'ping', lambda: {'players': {'online': next(people, 0)}})
+    monkeypatch.setattr(c, 'send', sent.append)
+    c.warn(minutes, 'daily backup')
+    assert len(sent) == len(said) and all(a in b and '(daily backup)' in b for a, b in zip(said, sent, strict=True))
+    if len(said) > 1:
+        assert abs(clock[0] - minutes * 60) < 1
+
+
+def test_a_server_that_is_off_needs_no_countdown(monkeypatch):
+    from mcserver import console as c
+
+    def ping():
+        raise ConnectionRefusedError
+    monkeypatch.setattr(c.s, 'ping', ping)
+    monkeypatch.setattr(sys, 'argv', ['server-warn', 'restart'])
+    c.warn_cli()

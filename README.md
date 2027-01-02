@@ -61,7 +61,7 @@ Posts joins, deaths, a daily recap, and whether the server is down, back or was 
 `vars/main.yml` chooses which game events are posted.
 Warnings about disk space, memory, backups, lag, voice chat, crash reports, monitoring and reboots never go to the chat: the bot sends them to its owner as private
 messages. On `bot_weekly_day` it also sends its owner a report: problems, who played, world size, free space, backups, and newer mods. This needs the bot token below. `just discord` can send them to a private channel instead.
-It runs in a Podman container and can only read the server's log and a status file; it can only ask for a restart or for an update of a server-only mod.
+It runs in a Podman container and can only read the server's log and a status file; it can only ask for a restart or for known mod updates, which GitHub must pass first.
 
     just bot-install            # also part of just install
     just discord                # paste the webhook URL; it is stored outside this repository
@@ -79,9 +79,18 @@ The container is built from `Dockerfile`. The server builds its own copy with `j
 `/restart` works only for the Discord account that owns the bot. The bot cannot restart anything itself: it leaves a request file, and
 a systemd unit on the server acts on it, at most once every two minutes and never during a backup.
 
-`/update` works the same way, also only for the owner. It installs updates of server-only mods, through `just update` and `just upgrade`, so there is
-a backup first and the old versions return if the server does not start. Mods that players need too are only listed. The bot sends the result
-as a private message; details are in `bot/last-update.log`. It changes `vars/mods.yml`: commit that afterwards.
+`/update` also works only for the owner, and in two steps. The server looks for newer versions every six hours, and the bot sends its owner a
+private message about each new one, with links to what changed.
+
+1. Choose the updates and press **Test these**. The server pins them in a commit on the branch `mod-updates`, and GitHub Actions installs that on a
+   clean machine. The live server is not changed. The bot sends the result.
+2. If it passed, `/update` offers **Install now**. That runs `just upgrade` with exactly the tested commit, so there is a backup first and the old versions
+   return if the server does not start. Then the commit goes to `main`, and if players need a new pack, the bot sends the owner the CurseForge zip.
+
+The server needs push access to this repository for that. Details are in `bot/last-update.log`.
+
+Before a planned restart (backup, update, `/restart`, `just restart`) players see a countdown in the game, `restart_warning_minutes` long. It is skipped when
+nobody is online. The daily backup starts that much earlier, so that the server stops at `backup_time`.
 
 Create the webhook in Discord under Server Settings > Integrations > Webhooks. Anyone who has the URL can post to the channel.
 `just timezone AEDT` sets the time zone for the daily recap. AEDT means Sydney time, which switches to AEST and back by itself;

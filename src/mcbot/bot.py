@@ -45,10 +45,10 @@ def safe(text):
 
 
 # ---- Posting ----
-def post(text, colour=None, private=False):
-    """Queue a message. Messages with a colour are alerts; private ones go only to the bot's owner."""
+def post(text, colour=None, private=False, file=None):
+    """Queue a message. Messages with a colour are alerts; private ones go only to the bot's owner. file is (name, content)."""
     try:
-        outbox.put_nowait((text, colour, private))
+        outbox.put_nowait((text, colour, private, file))
     except queue.Full:
         say('Too many unsent messages; dropped one')
 
@@ -58,12 +58,24 @@ def post_event(kind, text):
         post(text)
 
 
-def call(url, body=None, token=None):
+def form(body, file):
+    """The same message with a file attached, as Discord wants it."""
+    edge = 'file-' + os.urandom(16).hex()
+    name = re.sub(r'[^\w.-]', '', file[0])
+    head = (f'--{edge}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{json.dumps(body)}\r\n'
+            f'--{edge}\r\nContent-Disposition: form-data; name="files[0]"; filename="{name}"\r\nContent-Type: application/octet-stream\r\n\r\n')
+    return head.encode() + file[1] + f'\r\n--{edge}--\r\n'.encode(), 'multipart/form-data; boundary=' + edge
+
+
+def call(url, body=None, token=None, file=None):
     """Ask Discord something and return its answer, or None if it refused or cannot be reached."""
     headers = {'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://discord.com, 1.0)' if token else 'minecraft-bot/1.0'}
     if token:
         headers['Authorization'] = 'Bot ' + token
-    request = urllib.request.Request(url, json.dumps(body).encode() if body is not None else None, headers)
+    data = json.dumps(body).encode() if body is not None else None
+    if file:
+        data, headers['Content-Type'] = form(body, file)
+    request = urllib.request.Request(url, data, headers)
     for wait in (2, 10, 30, 120, 300, None):
         final = False
         try:
@@ -85,7 +97,7 @@ def call(url, body=None, token=None):
         time.sleep(wait / SPEED)
 
 
-def send(url, text, colour, token=None):
+def send(url, text, colour, token=None, file=None):
     body = {'allowed_mentions': {'parse': []}}   # never ping anyone
     if not token:
         body['username'] = 'Minecraft'
@@ -93,13 +105,13 @@ def send(url, text, colour, token=None):
         body['embeds'] = [{'description': text[:LIMIT], 'color': colour}]
     else:
         body['content'] = text[:LIMIT]
-    return call(url, body, token) is not None
+    return call(url, body, token, file) is not None
 
 
-def send_private(text, colour):
+def send_private(text, colour, file=None):
     """Tell only the owner: in the private alert channel if there is one, otherwise in a private message from the bot. Never in the chat."""
     if ALERTS:
-        return send(ALERTS, text, colour)
+        return send(ALERTS, text, colour, file=file)
     if not TOKEN:
         say('Nowhere to send that privately: there is no bot token')
         return False
@@ -110,13 +122,13 @@ def send_private(text, colour):
         if not channel:
             return False
         owner['channel'] = channel['id']
-    return send(f'{API}/channels/{owner["channel"]}/messages', text, colour, TOKEN)
+    return send(f'{API}/channels/{owner["channel"]}/messages', text, colour, TOKEN, file)
 
 
 def sender():
     held = None
     while True:
-        text, colour, private = held or outbox.get()
+        text, colour, private, file = held or outbox.get()
         held = None
         if not colour:
             time.sleep(2 / SPEED)   # let game events that happen together share one message
@@ -129,7 +141,7 @@ def sender():
         say(f'{"PRIVATE " if private else ""}{"ALERT " if colour else ""}{text}')
         try:
             if private:
-                send_private(text, colour)
+                send_private(text, colour, file)
             elif MAIN:
                 send(MAIN, text, colour)
         except Exception as e:   # an unexpected answer must not stop later messages
@@ -452,19 +464,69 @@ def recap(force=False):
     post('\n'.join(lines))
 
 
+def beside(name):
+    """A file that the server machine writes next to the status, or an empty one."""
+    try:
+        with open(os.path.join(os.path.dirname(STATUS), name)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 def read_update():
     """Tell the owner how an update from /update ended, even if the bot was restarted meanwhile."""
-    try:
-        with open(os.path.join(os.path.dirname(STATUS), 'update-result.json')) as f:
-            r = json.load(f)
-    except (OSError, ValueError):
-        return
-    if r['state'] == 'running' or r['time'] <= state['seen'].get('update', 0):
+    r = beside('update-result.json')
+    if not r or r['state'] == 'running' or r['time'] <= state['seen'].get('update', 0):
         return
     state['seen']['update'] = r['time']
     title, colour = {'ok': ('✅ **Updated, and the server is running**', GREEN), 'partly': ('⚠️ **Updated, but not everything went well**', YELLOW),
                      'refused': ('⚠️ **Nothing was updated**', YELLOW)}.get(r['state'], ('❌ **The update failed**', RED))
-    post(f'{title}\n{r["text"]}', colour, private=True)
+    file = None
+    if r.get('pack'):
+        try:
+            with open(os.path.join(os.path.dirname(STATUS), 'player-pack.zip'), 'rb') as f:
+                file = (r['pack'], f.read(8_000_000))
+        except OSError:
+            pass
+    post(f'{title}\n{r["text"]}', colour, private=True, file=file)
+
+
+def change(c):
+    name = f'[{safe(c["name"])}]({c["link"]})' if c.get('link') else safe(c['name'])
+    return f'- {name}: {safe(c["old"])} → {safe(c["new"])}' + ('' if c['side'] == 'server' else ' (players need it too)')
+
+
+def read_test():
+    """Tell the owner when GitHub has finished testing the updates chosen with /update."""
+    t = beside('update-test.json')
+    if not t or t['state'] == 'testing' or t['time'] <= state['seen'].get('test', 0):
+        return
+    state['seen']['test'] = t['time']
+    lines = [change(c) for c in t['mods'][:15]] + ([f'- ...and {len(t["mods"]) - 15} more'] if len(t['mods']) > 15 else [])
+    if t['skipped']:
+        lines += ['Left out:', *(f'- {safe(x)}' for x in t['skipped'][:5])]
+    if t['state'] == 'passed':
+        post('\n'.join(['✅ **These updates passed the test on GitHub**', *lines, '', 'A real server started with them. Use /update to install them when it suits you.']), GREEN, private=True)
+    else:
+        why = f'[See what went wrong]({t["link"]})' if t['link'] else 'GitHub gave no answer in time.'
+        post('\n'.join(['❌ **These updates did not pass the test,** so your server was not changed', *lines, '', why + ' You can try fewer mods with /update.']), RED, private=True)
+
+
+def news():
+    """Tell the owner about each new mod version once. NeoForge has a new beta almost every day, so that alone is no reason for a message."""
+    u = beside('updates.json')
+    if not u:
+        return
+    told, now = state['seen'].get('news', {}), {c['name']: c['new'] for c in u['mods']}
+    fresh = [c for c in u['mods'] if told.get(c['name']) != c['new']]
+    state['seen']['news'] = now if not u['unchecked'] else told | now
+    if fresh:
+        lines = [f'🔧 **{len(fresh)} new mod update{"s" * (len(fresh) != 1)}**', *map(change, fresh[:8])]
+        if len(fresh) > 8:
+            lines.append(f'- ...and {len(fresh) - 8} more')
+        if any(c['side'] != 'server' for c in fresh):
+            lines.append('\n⚠️ Ask players not to update these themselves yet: their version must match the server.')
+        post('\n'.join([*lines, '\nRead what changed through the links, then use /update to test and install them.']), BLUE, private=True)
 
 
 # ---- Weekly report, only for the owner ----
@@ -489,7 +551,7 @@ def updates():
     if len(new) > 10:
         lines.append(f'- ...and {len(new) - 10} more')
     if new:
-        lines.append('Use /update for the ones only the server needs. For the rest: `just update` with the mod names or `--all`, then `just upgrade`.')
+        lines.append('Use /update to test and install them.')
     if u['unchecked']:
         lines.append(f'{u["unchecked"]} could not be checked.')
     return lines
@@ -549,7 +611,7 @@ def main():
         from . import slash
         threading.Thread(target=slash.run, args=(TOKEN, state, STATUS, STATE, safe, length, say), daemon=True).start()
     while True:
-        for work in (read_log, goodbyes, read_status, read_update, recap, weekly):
+        for work in (read_log, goodbyes, read_status, read_update, read_test, news, recap, weekly):
             try:
                 work()
             except Exception as e:   # one bad reading must not stop the bot

@@ -20,6 +20,7 @@ finish() {
 trap finish EXIT
 
 if systemctl is-active --quiet "$service"; then
+  {{ tools_venv }}/bin/server-warn "daily backup" || true   # counts down in the game if someone is playing
   restart=yes
   systemctl stop "$service"
 fi

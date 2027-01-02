@@ -32,6 +32,11 @@
         that: installed.results | map(attribute='stat.exists') | min
         fail_msg: Install and start the server with site.yml first
 
+    - name: Warn the players in the game
+      ansible.builtin.command: "{{ tools_venv }}/bin/server-warn mod updates"
+      changed_when: false
+      failed_when: false
+
     - name: Back up before changing anything
       block:
         - name: Stop the timers and the server

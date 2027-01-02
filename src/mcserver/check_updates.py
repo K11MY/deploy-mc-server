@@ -1,6 +1,6 @@
 """List newer mod and NeoForge builds for the pinned Minecraft version. Changes nothing.
 
-With --json FILE, writes them to a file for the Discord bot's weekly report instead.
+With --json FILE, writes them to a file for the Discord bot instead.
 """
 import json, os, sys, time
 from . import modlib as m
@@ -13,11 +13,11 @@ def cli():
         if err:
             errors.append(f'  {mod["name"]}: {err}')
         elif new:
-            found.append({'name': mod['name'], 'side': mod['side'], 'old': mod['version'], 'new': new['version_number']})
             if mod.get('source') == 'curseforge':
                 link = f'https://www.curseforge.com/minecraft/mc-mods/{mod["name"]}/files/{new["id"]}'
             else:
                 link = f'https://modrinth.com/mod/{mod["name"]}/version/{new["id"]}'
+            found.append({'name': mod['name'], 'side': mod['side'], 'old': mod['version'], 'new': new['version_number'], 'link': link})
             rows.append(f'  {mod["name"]} ({mod["side"]}): {mod["version"]} -> {new["version_number"]} '
                         f'[{new["version_type"]}, {new["date_published"][:10]}]\n      {link}')
     neo = None

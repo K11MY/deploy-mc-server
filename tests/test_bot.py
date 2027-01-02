@@ -147,7 +147,7 @@ def test_the_chat_only_hears_about_the_server_itself(bot, bad, private):
 def test_private_messages_reach_only_the_owner(bot, monkeypatch, capsys):
     asked = []
 
-    def call(url, body=None, token=None):
+    def call(url, body=None, token=None, file=None):
         asked.append((url, token))
         if url.endswith('/oauth2/applications/@me'):
             return {'owner': {'id': '7'}, 'team': None}
@@ -179,7 +179,7 @@ def test_update_result_is_sent_once_and_privately(bot):
         bot.read_update()
         bot.read_update()
         assert bot.outbox.qsize() == 1
-        said, colour, private = bot.outbox.get()
+        said, colour, private, _ = bot.outbox.get()
         assert private and colour and words in said and 'the details' in said
 
 
@@ -196,7 +196,7 @@ def test_weekly_report(bot, monkeypatch):
         bot.read_status()
         bot.weekly()
         out = [bot.outbox.get() for _ in range(bot.outbox.qsize())]
-        return [t for t, _, private in out if private and 'weekly report' in t]
+        return [t for t, _, private, _ in out if private and 'weekly report' in t]
     # The first look only takes note; 20 December 2026 is a Sunday
     assert go(at(16, 12), people={'Alex': person(5000, 3), 'Cy': person(100, 0)}) == []
     assert go(at(19, 20, 30), players=3, lag=2, crash_restarts=1, people={'Alex': person(6000, 3)}) == []
@@ -219,7 +219,7 @@ def test_a_long_list_of_updates_fits(bot):
     mods = [{'name': f'a-rather-long-mod-name-{n}', 'side': 'both', 'old': '26.4.1-9.8-fabric+forge+neo', 'new': '26.4.1-9.11-fabric+forge+neo'} for n in range(32)]
     (bot.folder / 'status/updates.json').write_text(json.dumps({'time': bot.clock[0], 'mods': mods, 'neoforge': {'old': '1', 'new': '2'}, 'unchecked': 0}))
     text = '\n'.join(bot.updates())
-    assert '33 updates' in text and 'and 23 more' in text and 'just upgrade' in text and len(text) < 1500
+    assert '33 updates' in text and 'and 23 more' in text and '/update' in text and len(text) < 1500
 
 
 def test_recap(bot):
@@ -235,11 +235,15 @@ class Discord:
     """A pretend Discord that can be told to refuse messages."""
     def __init__(self):
         me = self
-        self.got, self.refuse = [], []
+        self.got, self.refuse, self.files = [], [], []
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                raw = self.rfile.read(int(self.headers['Content-Length']))
+                if 'multipart' in self.headers['Content-Type']:
+                    me.files.append(raw)
+                    raw = raw.split(b'\r\n\r\n')[1].split(b'\r\n--')[0]
+                body = json.loads(raw)
                 code = me.refuse.pop(0) if me.refuse else 204
                 if code == 204:
                     # Noted before answering, so a test never looks too early
@@ -392,3 +396,55 @@ def test_a_server_that_answers_is_never_called_down(bot):
     bot.state.update(restart={'at': bot.clock[0] - 9999, 'quiet': False}, alerts={'slow': 1})   # left by the version that got this wrong
     posts = status(bot, 10)
     assert len(posts) == 1 and posts[0].startswith(BACK)
+
+
+# ---- News about mods, only for the owner ----
+def private(bot):
+    out = []
+    while not bot.outbox.empty():
+        text, _, private, file = bot.outbox.get()
+        assert private
+        out.append((text, file))
+    return out
+
+
+def test_each_new_version_is_announced_once(bot):
+    def check(mods, neo=None, unchecked=0):
+        (bot.folder / 'status/updates.json').write_text(json.dumps({'time': bot.clock[0], 'mods': mods, 'neoforge': neo, 'unchecked': unchecked}))
+        bot.news()
+        bot.news()
+        return [t for t, _ in private(bot)]
+    bot.news()
+    a, b = ({'name': n, 'side': s, 'old': '1', 'new': '2', 'link': 'https://x/' + n} for n, s in (('builders-delight', 'both'), ('spark', 'server')))
+    assert check([], {'old': '7', 'new': '8'}) == []   # NeoForge alone is not worth a message
+    first = check([a])
+    assert len(first) == 1 and '](https://x/builders-delight): 1 → 2 (players need it too)' in first[0] and 'not to update these themselves' in first[0]
+    assert check([a]) == [] and check([], unchecked=1) == [] and check([a]) == []   # a failed check is not news either
+    second = check([a, b])
+    assert len(second) == 1 and 'spark' in second[0] and 'builders' not in second[0] and 'themselves' not in second[0]
+    assert len(check([a | {'new': '3'}, b])) == 1
+
+
+@pytest.mark.parametrize(('result', 'link', 'words'), [('passed', 'https://x/1', 'Use /update to install'), ('failed', 'https://x/1', '](https://x/1)'), ('failed', None, 'no answer in time')])
+def test_the_test_result_is_sent_once(bot, result, link, words):
+    path, t = bot.folder / 'status/update-test.json', {'time': 5, 'state': 'testing', 'mods': [{'name': 'jade', 'side': 'both', 'old': '1', 'new': '2'}], 'skipped': ['create: not on CurseForge yet'], 'link': link}
+    bot.read_test()
+    path.write_text(json.dumps(t))
+    bot.read_test()
+    assert private(bot) == []
+    path.write_text(json.dumps(t | {'time': 9, 'state': result}))
+    bot.read_test()
+    bot.read_test()
+    sent = private(bot)
+    assert len(sent) == 1 and words in sent[0][0] and 'not on CurseForge yet' in sent[0][0]
+
+
+def test_the_new_pack_comes_as_a_file(bot):
+    (bot.folder / 'status/player-pack.zip').write_bytes(b'PK\r\n\r\nzip')
+    (bot.folder / 'status/update-result.json').write_text(json.dumps({'time': 5, 'state': 'ok', 'text': 'x', 'pack': 'player-pack-8.zip'}))
+    bot.read_update()
+    (_, file), = private(bot)
+    assert file == ('player-pack-8.zip', b'PK\r\n\r\nzip')
+    d = Discord()
+    assert bot.send(d.url, 'hello', 1, file=file) and d.got[0][1] == 'hello'
+    assert b'filename="player-pack-8.zip"' in d.files[0] and b'\r\n\r\nPK\r\n\r\nzip\r\n--' in d.files[0]

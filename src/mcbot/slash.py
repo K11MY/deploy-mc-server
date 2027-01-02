@@ -5,6 +5,7 @@ Used by bot.py when DISCORD_BOT_TOKEN is set. "python -m mcbot.slash --check" re
 import asyncio, json, os, sys, time, urllib.error, urllib.request
 
 RED, YELLOW, GREEN, BLUE, MAUVE = 0xe78284, 0xe5c890, 0xa6d189, 0x8caaee, 0xca9ee6
+WARNING = os.environ.get('BOT_RESTART_WARNING', '5')   # minutes; the server machine does the counting
 MEDALS = ('🥇', '🥈', '🥉')
 TOP = {   # key in the statistics: (choice shown in Discord, how to print the value)
     'walked': ('Furthest travelled', lambda v: f'{v / 1000:.1f} km'),
@@ -144,17 +145,17 @@ def build(state, status_file, state_file, safe, length, say):
 
     request = os.path.join(os.path.dirname(state_file), 'restart')
 
-    async def follow(interaction, asked):
+    async def follow(interaction, asked, wait):
         """Report when the server is back. It takes a minute or two."""
-        while time.time() - asked < 600:
+        while time.time() - asked < 800:   # Discord lets this message change for 15 minutes
             await asyncio.sleep(10)
             s = read()
             if os.path.exists(request) and time.time() - asked > 60:
                 os.remove(request)   # so that it cannot restart the server hours later
                 return await interaction.edit_original_response(embed=card('⚠️ No restart', 'The server machine did not pick up the request.', YELLOW))
             if s['up'] and s['time'] > asked and s['uptime'] < s['time'] - asked + 5:
-                return await interaction.edit_original_response(embed=card('✅ The server is back', f'It took about {round(time.time() - asked)} seconds.', GREEN))
-        await interaction.edit_original_response(embed=card('⚠️ Not back yet', 'The server has not come back within 10 minutes. Check /status.', RED))
+                return await interaction.edit_original_response(embed=card('✅ The server is back', f'It took about {length(time.time() - asked)}, warning included.' if wait else 'You can join again.', GREEN))
+        await interaction.edit_original_response(embed=card('⚠️ Not back yet', 'The server has not come back yet. Check /status.', RED))
 
     def updating():
         try:
@@ -177,26 +178,35 @@ def build(state, status_file, state_file, safe, length, say):
             return await interaction.response.send_message('The server started only a few minutes ago.', ephemeral=True)
         people = sorted(online(), key=str.lower) if s['up'] else []
         view = discord.ui.View(timeout=60)
+        warn = discord.ui.Button(label='Warn players, then restart', emoji='⏳', style=discord.ButtonStyle.primary)
         yes = discord.ui.Button(label='Restart now', emoji='🔄', style=discord.ButtonStyle.danger)
         no = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary)
 
-        async def go(click):
+        async def begin(click, wait):
             if not await is_owner(click.user):
                 return
             view.stop()
             asked = time.time()
-            with open(request, 'w'):
-                pass
+            with open(request + '.new', 'w') as f:
+                f.write('warn' if wait else 'now')
+            os.replace(request + '.new', request)
             say('Restart requested on Discord')
-            await click.response.edit_message(embed=card('🔄 Restarting', 'The world is saved first. I will update this message when the server is back.', YELLOW), view=None)
-            client.following = asyncio.create_task(follow(click, asked))
+            first = f'Players see a countdown of {WARNING} minutes in the game. ' if wait else ''
+            await click.response.edit_message(embed=card('🔄 Restarting', first + 'The world is saved first. I will update this message when the server is back.', YELLOW), view=None)
+            client.following = asyncio.create_task(follow(click, asked, wait))
+
+        async def go(click):
+            await begin(click, False)
+
+        async def go_later(click):
+            await begin(click, True)
 
         async def cancel(click):
             view.stop()
             await click.response.edit_message(embed=card('Cancelled', 'Nothing was restarted.'), view=None)
-        yes.callback, no.callback = go, cancel
-        view.add_item(yes)
-        view.add_item(no)
+        warn.callback, yes.callback, no.callback = go_later, go, cancel
+        for item in ([warn] if people else []) + [yes, no]:
+            view.add_item(item)
         text = f'**{len(people)} online** will be disconnected: {", ".join(safe(n) for n in people)}.' if people else 'Nobody is online.'
         await interaction.response.send_message(embed=card('Restart the server?', text + ' It takes a minute or two.', YELLOW), view=view, ephemeral=True)
 
@@ -209,64 +219,109 @@ def build(state, status_file, state_file, safe, length, say):
             os.remove(wish)   # so that it cannot start hours later
             await interaction.edit_original_response(embed=card('⚠️ No update', 'The server machine did not pick up the request.', YELLOW))
 
-    @tree.command(description='Update server-only mods (only for the bot\'s owner)')
+    def beside(name):
+        try:
+            with open(os.path.join(os.path.dirname(status_file), name)) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def change(m):
+        name = f'[{safe(m["name"])}]({m["link"]})' if m.get('link') else safe(m['name'])
+        return f'- {name}: {safe(m["old"])} → {safe(m["new"])}' + ('' if m['side'] == 'server' else ' 📦')
+
+    async def ask_host(click, what, title, text):
+        with open(wish + '.new', 'w') as f:
+            json.dump(what, f)
+        os.replace(wish + '.new', wish)
+        await click.response.edit_message(embed=card(title, text, YELLOW), view=None)
+        client.following = asyncio.create_task(picked_up(click))
+
+    def buttons(*items):
+        """A view whose buttons only work for the owner."""
+        view = discord.ui.View(timeout=300)
+        for item, do in items:
+            async def pressed(click, do=do):
+                if await is_owner(click.user):
+                    await do(click)
+            item.callback = pressed
+            view.add_item(item)
+        return view
+
+    async def cancel(click):
+        await click.response.edit_message(embed=card('Cancelled', 'Nothing was changed.'), view=None)
+
+    def no():
+        return discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary), cancel
+
+    def choose_updates():
+        """What to show for picking updates: an embed, and buttons if there is anything to pick."""
+        u = beside('updates.json')
+        if not u:
+            return card('No list yet', 'The server machine looks for updates every six hours.', YELLOW), None
+        checked = f'Checked {length(max(0, time.time() - u["time"]))} ago'
+        mods = u['mods'][:24]   # Discord can list 25
+        neo = u['neoforge'] and {'name': 'NeoForge', 'side': 'both', **u['neoforge']}
+        if not mods and not neo:
+            return card('Everything is up to date', 'There is nothing to install.', GREEN, checked), None
+        chosen = [m['name'] for m in mods]
+        options = [discord.SelectOption(label=m['name'][:100], value=m['name'][:100], description=f'{m["old"]} → {m["new"]}'[:100], default=True) for m in mods]
+        if neo:   # not chosen for you: it is a beta, and mods rarely need the newest
+            options.append(discord.SelectOption(label='NeoForge', value='neoforge', description=f'{neo["old"]} → {neo["new"]}'[:100]))
+        menu = discord.ui.Select(placeholder='Choose what to test', min_values=1, max_values=len(options), options=options)
+
+        async def pick(click):
+            chosen[:] = menu.values
+            await click.response.defer()
+
+        async def test(click):
+            if not chosen:
+                return await click.response.send_message('Choose something in the list first.', ephemeral=True)
+            say('Test of updates requested on Discord: ' + ', '.join(chosen))
+            await ask_host(click, {'do': 'test', 'mods': list(chosen)}, '🧪 Testing ' + ', '.join(chosen)[:200],
+                           'GitHub now installs these on a clean machine and starts a real server. Your own server is not changed.\n'
+                           'I will send you a private message with the result, normally within 15 minutes.')
+        lines = [*map(change, mods)]
+        if len(u['mods']) > 24:
+            lines.append(f'- ...and {len(u["mods"]) - 24} more, next time')
+        if neo:
+            lines.append(change(neo) + ' (beta; only if a mod needs it)')
+        lines.append('\n📦 = players need it too, so everyone needs a new pack.\nThe links show what changed. Nothing is installed until the test has passed and you say so.')
+        text = '\n'.join(lines)
+        return card('Which updates do you want to test?', text if len(text) < 4000 else text[:3900].rsplit('\n', 1)[0], BLUE, checked), \
+            buttons((menu, pick), (discord.ui.Button(label='Test these', emoji='🧪', style=discord.ButtonStyle.primary), test), no())
+
+    async def choose_again(click):
+        embed, view = choose_updates()
+        await click.response.edit_message(embed=embed, view=view)
+
+    @tree.command(description='Test and install mod updates (only for the bot\'s owner)')
     async def update(interaction: discord.Interaction):
+        async def show(embed, view=None):
+            await interaction.response.send_message(embed=embed, ephemeral=True, **({'view': view} if view else {}))
         if not await is_owner(interaction.user):
             return await interaction.response.send_message('Only the owner of this bot can update the server.', ephemeral=True)
         if updating():
             return await interaction.response.send_message('An update is already being installed. I will send you a private message when it is done.', ephemeral=True)
-        s = read()
+        s, t = read(), beside('update-test.json')
         if s.get('state') == 'backup':
             return await interaction.response.send_message('A backup is running. Try again in a few minutes.', ephemeral=True)
-        try:
-            with open(os.path.join(os.path.dirname(status_file), 'updates.json')) as f:
-                u = json.load(f)
-        except (OSError, ValueError):
-            return await interaction.response.send_message('I have no list of updates yet. The server makes one every day.', ephemeral=True)
-        show = lambda m: f'- {safe(m["name"])}: {safe(m["old"])} → {safe(m["new"])}'
-        ours, theirs = ([m for m in u['mods'] if (m['side'] == 'server') == mine] for mine in (True, False))
-        lines = []
-        if theirs or u['neoforge']:
-            lines = ['\n**Players need these too,** so they cannot be installed from here:', *[show(m) for m in theirs[:15]]]
-            if len(theirs) > 15:
-                lines.append(f'- ...and {len(theirs) - 15} more')
-            if u['neoforge']:
-                lines.append(f'- NeoForge: {safe(u["neoforge"]["old"])} → {safe(u["neoforge"]["new"])}')
-        checked = f'Checked {length(max(0, time.time() - u["time"]))} ago'
-        if not ours:
-            return await interaction.response.send_message(embed=card('Nothing to update here', '\n'.join(['All server-only mods are up to date.', *lines]), GREEN, checked), ephemeral=True)
-        ours = ours[:25]   # the most Discord can list
-        view, chosen = discord.ui.View(timeout=300), [m['name'] for m in ours]
-        menu = discord.ui.Select(placeholder='Choose what to update', min_values=1, max_values=len(ours),
-                                 options=[discord.SelectOption(label=m['name'][:100], value=m['name'][:100], description=f'{m["old"]} → {m["new"]}'[:100], default=True) for m in ours])
-        yes = discord.ui.Button(label='Update now', emoji='⬆️', style=discord.ButtonStyle.danger)
-        no = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary)
+        other = discord.ui.Button(label='Choose again', style=discord.ButtonStyle.secondary), choose_again
+        if t.get('state') == 'testing':
+            return await show(card('🧪 GitHub is still testing', '\n'.join([*map(change, t['mods'][:25]), '', f'Started {length(time.time() - t["since"])} ago. I will send you a private message with the result.']), YELLOW),
+                              buttons(other, no()))
+        if t.get('state') == 'passed':
+            people = sorted(online(), key=str.lower) if s['up'] else []
+            who = f'**{len(people)} online:** {", ".join(safe(n) for n in people)}. They see a countdown of {WARNING} minutes in the game first.' if people else 'Nobody is online.'
 
-        async def choose(click):
-            chosen[:] = menu.values
-            await click.response.defer()
-
-        async def go(click):
-            if not await is_owner(click.user):
-                return
-            view.stop()
-            with open(wish + '.new', 'w') as f:
-                json.dump(chosen, f)
-            os.replace(wish + '.new', wish)
-            say('Update requested on Discord: ' + ', '.join(chosen))
-            await click.response.edit_message(embed=card('⬆️ Updating ' + ', '.join(chosen)[:200], 'The world is backed up first. If the new version does not start, the old one is put back.\n'
-                                                         'I will send you a private message when it is done. It can take several minutes.', YELLOW), view=None)
-            client.following = asyncio.create_task(picked_up(click))
-
-        async def cancel(click):
-            view.stop()
-            await click.response.edit_message(embed=card('Cancelled', 'Nothing was updated.'), view=None)
-        menu.callback, yes.callback, no.callback = choose, go, cancel
-        for item in (menu, yes, no):
-            view.add_item(item)
-        people = sorted(online(), key=str.lower) if s['up'] else []
-        who = f'**{len(people)} online** will be disconnected: {", ".join(safe(n) for n in people)}.' if people else 'Nobody is online.'
-        await interaction.response.send_message(embed=card('Update these mods?', '\n'.join([*[show(m) for m in ours], '', who + ' The server restarts.', *lines]), YELLOW, checked), view=view, ephemeral=True)
+            async def install(click):
+                say('Update requested on Discord')
+                await ask_host(click, {'do': 'install'}, '⬆️ Installing', (f'Players see a countdown of {WARNING} minutes first. ' if people else '')
+                               + 'The world is backed up, and if the new versions do not start, the old ones are put back.\nI will send you a private message when it is done.')
+            pack = f'📦 **Everyone needs pack version {t["pack"]} afterwards.** I will send you the file.' if t['pack'] else 'Players do not need to change anything.'
+            return await show(card('✅ Tested. Install these?', '\n'.join([*map(change, t['mods'][:25]), '', pack, who]), GREEN, f'Passed {length(time.time() - t["time"])} ago'),
+                              buttons((discord.ui.Button(label='Install now', emoji='⬆️', style=discord.ButtonStyle.danger), install), other, no()))
+        await show(*choose_updates())
 
     games.add(tree, status_file, os.path.join(os.path.dirname(state_file), 'games.json'), safe, say)
 

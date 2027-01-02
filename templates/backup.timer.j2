@@ -2,7 +2,10 @@
 Description=Daily Minecraft {{ minecraft_version }} backup
 
 [Timer]
-OnCalendar=*-*-* {{ backup_time }} {{ bot_timezone }}
+# Starts early by the time players are warned for, so that the server stops at {{ backup_time }}
+{% set at = (backup_time[:2] | int * 60 + backup_time[3:5] | int - restart_warning_minutes) % 1440 %}
+OnCalendar=*-*-* {{ '%02d:%02d:00' | format(at // 60, at % 60) }} {{ bot_timezone }}
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

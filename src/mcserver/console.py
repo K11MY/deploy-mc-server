@@ -115,6 +115,34 @@ def interactive():
         done.set()
 
 
+def warn(minutes, why):
+    """Count down in the game's chat before a planned restart. Returns at once if nobody is online, or as soon as everyone has left."""
+    def people():
+        try:
+            return s.ping()['players']['online']
+        except (OSError, ValueError, KeyError, IndexError):
+            return 0
+    left = round(minutes * 60)
+    steps = sorted({left, *(t for t in (600, 300, 120, 60, 10) if t < left)}, reverse=True)
+    for now, then in zip(steps, [*steps[1:], 0], strict=True):
+        if not people():
+            return
+        when = f'{now // 60} minute{"s" * (now != 60)}' if now % 60 == 0 else f'{now} seconds'
+        send(f'say The server restarts in {when} ({why}). It should be back a few minutes later.')
+        end = time.monotonic() + now - then
+        while time.monotonic() < end and people():
+            time.sleep(min(5, max(0, end - time.monotonic())))
+
+
+def warn_cli():
+    """server-warn REASON: used before every planned restart. It never stops the restart from going ahead."""
+    why = ''.join(c for c in ' '.join(sys.argv[1:]) if c.isprintable())[:100]
+    try:
+        warn(s.main['restart_warning_minutes'], why or 'planned restart')
+    except SystemExit as e:
+        print(e)
+
+
 def cli():
     command = ' '.join(sys.argv[1:])
     if not command.strip():

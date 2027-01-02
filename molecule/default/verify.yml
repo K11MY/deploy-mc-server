@@ -21,6 +21,7 @@
         - "{{ service_name }}-watchdog.timer"
         - "{{ service_name }}-bot-status.timer"
         - "{{ service_name }}-bot.service"
+        - "{{ service_name }}-bot-update-watch.timer"
       changed_when: false
 
     - name: Type a command into the server's console
@@ -58,7 +59,7 @@
     - name: Ask for an update that is not allowed, from inside the bot's container
       ansible.builtin.command: >-
         podman exec {{ service_name }}-bot python -c
-        "open('/state/update', 'w').write('[\"create\", \"../../etc\"]')"
+        "open('/state/update', 'w').write('{\"do\": \"test\", \"mods\": [\"../../etc\"]}')"
       changed_when: false
 
     - name: Check that it was refused

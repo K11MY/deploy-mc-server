@@ -100,8 +100,9 @@ backups:
     @ls -lh ../backups
     @systemctl list-timers {{service}}-backup.timer --no-pager | head -n 2
 
-# Restart the server; the world is saved first
-restart:
+# Restart the server; players are warned in the game first. To skip that: just restart now
+restart when="warn":
+    @[ {{quote(when)}} = now ] || {{bin}}/server-warn "restart"
     systemctl restart {{service}}.service
 
 # Run the same checks as GitHub, except the full install

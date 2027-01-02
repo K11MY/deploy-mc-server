@@ -1,18 +1,32 @@
 #!/bin/bash
 # Managed by Ansible. Restarts Minecraft when the Discord bot asks for it, which is all the bot can ask for.
 set -euo pipefail
-rm -f -- {{ bot_dir }}/state/restart
+request={{ bot_dir }}/state/restart
+now=no
+if [ -f "$request" ] && [ ! -L "$request" ] && [ "$(head -c 3 -- "$request")" = now ]; then now=yes; fi
+rm -f -- "$request"
 
+busy() {
+  for job in backup bot-update; do
+    if [ "$(systemctl show -p ActiveState --value {{ service_name }}-$job.service)" = activating ]; then
+      echo "Ignored a restart request: $job is running"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if busy; then exit 0; fi
 state=$(systemctl show -p ActiveState --value {{ service_name }}.service)
 since=$(systemctl show -p ActiveEnterTimestampMonotonic --value {{ service_name }}.service)
 up=$(( $(cut -d. -f1 /proc/uptime) - since / 1000000 ))
-if [ "$(systemctl show -p ActiveState --value {{ service_name }}-backup.service)" = activating ]; then
-  echo "Ignored a restart request: a backup is running"
-elif [ "$(systemctl show -p ActiveState --value {{ service_name }}-bot-update.service)" = activating ]; then
-  echo "Ignored a restart request: an update is running"
-elif [ "$state" = active ] && [ "$up" -lt 120 ]; then
+if [ "$state" = active ] && [ "$up" -lt 120 ]; then
   echo "Ignored a restart request: the server started only $up seconds ago"
-else
-  echo "Restarting the server, as asked on Discord"
-  systemctl restart {{ service_name }}.service
+  exit 0
 fi
+if [ "$now" = no ]; then
+  {{ tools_venv }}/bin/server-warn "restart" || true   # counts down in the game if someone is playing
+  if busy; then exit 0; fi   # one of them may have started meanwhile, and restarts the server too
+fi
+echo "Restarting the server, as asked on Discord"
+systemctl restart {{ service_name }}.service

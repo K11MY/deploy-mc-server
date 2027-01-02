@@ -142,42 +142,78 @@ def test_only_the_owner_can_restart(client, monkeypatch):
     client.press(k, 'Restart now', stranger)
     assert not request.exists()
     assert 'Nothing was restarted' in text(client.press(k, 'Cancel')) and not request.exists()
-    assert 'Restarting' in client.press(client.run('restart'), 'Restart now')['embed'].title and request.exists()
+    assert 'Restarting' in client.press(client.run('restart'), 'Restart now')['embed'].title and request.read_text() == 'now'
+    assert 'countdown of 5 minutes' in text(client.press(client.run('restart'), 'Warn players')) and request.read_text() == 'warn'
     client.status(state='backup', answers=False)
     assert 'backup' in client.run('restart')['content']
     client.status(uptime=60)
     assert 'only a few minutes ago' in client.run('restart')['content']
     client.status(state='inactive', answers=False)
-    assert 'Nobody is online' in text(client.run('restart'))
+    k = client.run('restart')
+    assert 'Nobody is online' in text(k) and len(k['view'].children) == 2   # nobody to warn
 
 
-def test_update_from_discord(client):
-    news, wish = client.folder / 'status/updates.json', client.folder / 'state/update'
-    mod = lambda name, side: {'name': name, 'side': side, 'old': '1', 'new': '2'}
-    stranger = User(2, 'K11MY')
+MOD = {'name': 'spark', 'side': 'server', 'old': '1', 'new': '2', 'link': 'https://modrinth.com/mod/spark/version/x'}
+CREATE = MOD | {'name': 'create', 'side': 'both'}
+
+
+def test_choosing_updates_to_test(client):
+    news, wish, stranger = client.folder / 'status/updates.json', client.folder / 'state/update', User(2, 'K11MY')
+    write = lambda mods, neo=None: news.write_text(json.dumps({'time': time.time(), 'neoforge': neo, 'mods': mods, 'unchecked': 0}))
+    asked = lambda: json.loads(wish.read_text())
     assert 'Only the owner' in client.run('update', stranger)['content']
-    assert 'no list' in client.run('update')['content']
-    news.write_text(json.dumps({'time': time.time(), 'neoforge': {'old': '7', 'new': '8'}, 'mods': [mod('create', 'both')], 'unchecked': 0}))
+    assert 'every six hours' in text(client.run('update'))
+    write([])
     k = client.run('update')
-    assert 'up to date' in text(k) and 'create: 1 → 2' in text(k) and 'NeoForge: 7 → 8' in text(k) and 'view' not in k
-    news.write_text(json.dumps({'time': time.time(), 'neoforge': None, 'mods': [mod('create', 'both'), mod('collective', 'server'), mod('spark', 'server')], 'unchecked': 0}))
+    assert 'nothing to install' in text(k) and 'view' not in k
+    write([CREATE, MOD], {'old': '7', 'new': '8'})
     k = client.run('update')
-    assert k['ephemeral'] and '**1 online** will be disconnected: Alex' in text(k) and text(k).index('collective') < text(k).index('Players need') < text(k).index('create')
-    client.press(k, 'Update now', stranger)
+    assert k['ephemeral'] and '[create](https://' in text(k) and '1 → 2 📦' in text(k) and 'NeoForge: 7 → 8' in text(k)
+    client.press(k, 'Test these', stranger)
     assert not wish.exists()
-    assert 'Nothing was updated' in text(client.press(k, 'Cancel')) and not wish.exists()
-    assert 'private message' in text(client.press(client.run('update'), 'Update now'))
-    assert json.loads(wish.read_text()) == ['collective', 'spark']
+    assert 'Nothing was changed' in text(client.press(k, 'Cancel')) and not wish.exists()
+    assert 'private message' in text(client.press(k, 'Test these'))
+    assert asked() == {'do': 'test', 'mods': ['create', 'spark']}   # NeoForge only if asked for
     k = client.run('update')
-    client.press(k, 'menu', pick='spark')
-    client.press(k, 'Update now')
-    assert json.loads(wish.read_text()) == ['spark']
+    client.press(k, 'menu', pick='neoforge')
+    client.press(k, 'Test these')
+    assert asked() == {'do': 'test', 'mods': ['neoforge']}
+    write([], {'old': '7', 'new': '8'})
+    wish.unlink()
+    assert 'Choose something' in client.press(client.run('update'), 'Test these')['content'] and not wish.exists()
+    write([CREATE | {'name': f'a-rather-long-mod-name-{i}', 'link': 'https://modrinth.com/' + 'x' * 150} for i in range(40)], {'old': '7', 'new': '8'})
+    k = client.run('update')
+    assert len(text(k)) <= 4000 and len(next(c for c in k['view'].children if not hasattr(c, 'label')).options) == 25
+
+
+def test_installing_what_was_tested(client):
+    wish, stranger = client.folder / 'state/update', User(2, 'K11MY')
+    (client.folder / 'status/updates.json').write_text(json.dumps({'time': time.time(), 'neoforge': None, 'mods': [MOD], 'unchecked': 0}))
+    test = lambda state, pack=8: (client.folder / 'status/update-test.json').write_text(json.dumps({'state': state, 'time': time.time(), 'since': time.time(), 'pack': pack, 'mods': [CREATE]}))
+    test('testing')
+    k = client.run('update')
+    assert 'still testing' in k['embed'].title and not any(getattr(c, 'label', '') == 'Install now' for c in k['view'].children)
+    assert 'Which updates' in client.press(k, 'Choose again')['embed'].title
+    test('failed')
+    assert 'Which updates' in client.run('update')['embed'].title
+    test('passed')
+    k = client.run('update')
+    assert 'pack version 8' in text(k) and '**1 online:** Alex' in text(k) and 'countdown of 5 minutes' in text(k)
+    client.press(k, 'Install now', stranger)
+    assert not wish.exists()
+    assert 'old ones are put back' in text(client.press(k, 'Install now')) and json.loads(wish.read_text()) == {'do': 'install'}
+    test('passed', None)
+    client.status(state='inactive', answers=False)
+    assert 'do not need to change' in text(client.run('update')) and 'Nobody is online' in text(client.run('update'))
+    client.status(state='backup', answers=False)
+    assert 'backup is running' in client.run('update')['content']
+    client.status()
     (client.folder / 'status/update-result.json').write_text(json.dumps({'time': time.time(), 'state': 'running', 'text': ''}))
     assert 'already' in client.run('update')['content'] and 'An update' in client.run('restart')['content']
 
 
 def test_an_update_nobody_picks_up_is_withdrawn(client, monkeypatch):
-    (client.folder / 'status/updates.json').write_text(json.dumps({'time': time.time(), 'neoforge': None, 'unchecked': 0, 'mods': [{'name': 'spark', 'side': 'server', 'old': '1', 'new': '2'}]}))
+    (client.folder / 'status/updates.json').write_text(json.dumps({'time': time.time(), 'neoforge': None, 'unchecked': 0, 'mods': [MOD]}))
     real, edits = asyncio.sleep, []
     monkeypatch.setattr(slash.asyncio, 'sleep', lambda s: real(0))
 
@@ -188,7 +224,7 @@ def test_an_update_nobody_picks_up_is_withdrawn(client, monkeypatch):
         async def edit(embed):
             edits.append(embed.title)
         click.edit_original_response = edit
-        await next(c for c in ask.sent['view'].children if getattr(c, 'label', None) == 'Update now').callback(click)
+        await next(c for c in ask.sent['view'].children if getattr(c, 'label', None) == 'Test these').callback(click)
         assert (client.folder / 'state/update').exists()
         await client.app.following
     asyncio.run(go())

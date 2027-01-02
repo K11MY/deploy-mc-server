@@ -1,0 +1,8 @@
+[Unit]
+Description=See whether GitHub has finished testing the mod updates chosen on Discord
+ConditionPathExists={{ bot_dir }}/status/update-test.json
+
+[Service]
+Type=oneshot
+Environment=PYTHONDONTWRITEBYTECODE=1 HOME=/root LANG=C.UTF-8
+ExecStart={{ tools_venv }}/bin/bot-update --watch {{ bot_dir }}

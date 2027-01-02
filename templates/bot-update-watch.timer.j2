@@ -1,0 +1,8 @@
+[Unit]
+Description=Ask GitHub about tested mod updates every two minutes, only while there are any
+
+[Timer]
+OnCalendar=*:0/2
+
+[Install]
+WantedBy=timers.target
