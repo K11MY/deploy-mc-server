@@ -88,14 +88,14 @@ mods:
   # Building and decoration
   - name: builders-delight
     side: both
-    version: "1.6.0"
-    file: "BuildersDelight-26.4.1-v.1.6.0.jar"
-    url: "https://cdn.modrinth.com/data/CAASGC7r/versions/sEJYnPge/BuildersDelight-26.4.1-v.1.6.0.jar"
-    size: 5478649
-    sha1: 86b6de44df921ac77a6cd3500bbe5392e26e10d9
-    sha512: 33d44e30af1506dd143d62a2cb36e4f5757fb41354096e95f5512a12526e20f454f7eaa2a18a60fd7ae74f0257595c2621cd882749f765b2bfe9604e3f4d494f
+    version: "2.0.0"
+    file: "BuildersDelight-26.4.1-v.2.0.0.jar"
+    url: "https://cdn.modrinth.com/data/CAASGC7r/versions/1byQVgX8/BuildersDelight-26.4.1-v.2.0.0.jar"
+    size: 7743093
+    sha1: 4fc5f7e682b9bd5c77ace338d459e4f5ea5a80ca
+    sha512: 3795c313a1fa006d926f76fcc7594e39c41a2829d91bd2a47a135c4f94bfacd676d1fce32e0c788012f818be802fb23876ce0bd566961dc5b6d6c5a14848a39f
     curseforge_project: 563734
-    curseforge_file: 10691171
+    curseforge_file: 10812958
   - name: additional-lanterns
     side: both
     version: "1.2.0-neoforge-mc26.4"
